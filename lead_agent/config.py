@@ -8,6 +8,7 @@ load_dotenv()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1")
 HUNTER_API_KEY = os.getenv("HUNTER_API_KEY", "")
+HUNTER_ENABLED = os.getenv("HUNTER_ENABLED", "1") == "1"   # 0 = never call Hunter (protects credits)
 DB_PATH = os.getenv("DB_PATH", "leads.db")
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata")
 MOCK_MODE = os.getenv("MOCK_MODE", "0") == "1"
@@ -118,16 +119,20 @@ Return a structured result with:
   and the biggest missing one
 """
 
-# Point-of-contact hierarchy: try tier 1, else tier 2, else tier 3.
-POC_TIERS = [
-    ("Compliance/Security lead", [
-        "chief compliance officer", "head of compliance", "vp compliance", "compliance officer",
-        "compliance", "security officer", "chief information security officer", "ciso",
-        "head of security", "chief security officer", "vp security", "information security",
-    ]),
-    ("CTO", ["chief technology officer", "cto", "co-founder & cto", "co-founder and cto"]),
-    ("CEO", ["chief executive officer", "ceo", "co-founder & ceo", "co-founder and ceo", "founder"]),
-]
+# Point-of-contact priority (best first). Candidates come from Hunter.io and from web search.
+#   1. anyone in compliance / security / risk / privacy          2. a relevant VP or head-of (engineering, IT, ops, ...)
+#   3. CTO (final fallback)                                       4. CEO / founder (final fallback)
+POC_COMPLIANCE_WORDS = ["compliance", "security", "ciso", "grc", "risk", "privacy", "data protection", "dpo",
+                        "trust", "infosec", "information security", "internal audit", "governance"]
+POC_VP_LEVEL = ["vp", "svp", "evp", "vice president", "head"]
+# Functions in order of relevance to a compliance sale (earlier = better). Used to rank VPs against each other.
+POC_VP_FUNCTIONS = ["infrastructure", "it", "information technology", "engineering", "platform", "devops", "technology",
+                    "trust", "legal", "counsel", "operations", "product", "revenue", "sales"]
+POC_VP_TITLES = {"chief information officer": "it", "cio": "it", "chief operating officer": "operations",
+                 "coo": "operations", "chief product officer": "product", "chief revenue officer": "revenue",
+                 "chief commercial officer": "sales"}      # C-level roles that count as relevant leaders
+POC_FINAL = [("CTO", ["chief technology officer", "cto", "co-founder & cto", "co-founder and cto"]),
+             ("CEO / founder", ["chief executive officer", "ceo", "co-founder & ceo", "co-founder and ceo", "founder"])]
 
 # Keywords counted while scraping (cheap pre-signal handed to OpenAI as evidence)
 SIGNAL_KEYWORDS = {
@@ -137,4 +142,4 @@ SIGNAL_KEYWORDS = {
     "hiring": ["security engineer", "compliance", "grc", "head of security", "ciso", "enterprise account executive"],
 }
 
-STATUSES = ["new", "borderline - review", "contacted", "replied", "meeting booked", "not interested", "no contact found"]
+STATUSES = ["new", "borderline - review", "contacted", "replied", "meeting booked", "not interested", "needs email", "no contact found"]

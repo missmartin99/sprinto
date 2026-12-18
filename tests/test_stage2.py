@@ -49,3 +49,20 @@ def test_compact_keeps_valid_json():
     big = {"pages": {f"p{i}": "x" * 3000 for i in range(12)}, "jobs": [], "third_party": {"g2": "y" * 5000}}
     out = db._compact(big)
     assert len(out) <= 20000 and json.loads(out)["pages"]["p0"]
+
+
+def test_scraped_block_fits_budget_and_keeps_jobs_and_trust():
+    scraped = {"trust_center": {"vendor": "Vanta"}, "jobs": ["Security Engineer"], "job_signals": [{"title": "x"}],
+               "pages": {f"p{i}": "z" * 4000 for i in range(15)}, "third_party": {"g2": "unavailable"}}
+    out = llm.build_scraped_block(scraped, budget=24000)
+    assert len(out) <= 24000
+    d = json.loads(out)                                   # valid JSON, never cut mid-structure
+    assert d["jobs"] == ["Security Engineer"] and d["trust_center"]["vendor"] == "Vanta"
+
+
+def test_rival_trust_centre_parks_a_qualified_lead():
+    v = {"decision": "qualify", "icp_fit": True, "reasons": ["great fit"]}
+    out = llm.apply_parking(v, {"trust_center": {"vendor": "Vanta", "vendor_role": "rival"}})
+    assert out["decision"] == "parked" and out["icp_fit"] is False and "Vanta" in out["reasons"][0]
+    v2 = {"decision": "qualify", "icp_fit": True, "reasons": []}
+    assert llm.apply_parking(v2, {"trust_center": {"vendor": "SafeBase", "vendor_role": "platform"}})["decision"] == "qualify"

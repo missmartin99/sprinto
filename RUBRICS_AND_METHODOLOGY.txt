@@ -121,9 +121,18 @@ Return a structured result with:
 - decision_reason: 2 sentences, plain language, naming the strongest signal
   and the biggest missing one
 
-POINT-OF-CONTACT ORDER (Hunter.io)
-----------------------------------
-1. Compliance / security lead  2. CTO  3. CEO or founder
+POINT-OF-CONTACT ORDER (updated 2026-12-18)
+-------------------------------------------
+Candidates come from Hunter.io (names + emails) and from web search (names + titles + a source page; no emails).
+Best match wins, in this order:
+  1. Compliance / security stakeholder: anyone in compliance, security, CISO, GRC, risk, privacy, DPO, trust,
+     information security, internal audit or governance.
+  2. Relevant VP / head: VP, SVP, EVP or Head of infrastructure, IT, engineering, platform, devops, technology,
+     trust, legal, operations, product, revenue or sales (ranked in that order), plus COO, CIO, CPO, CRO, CCO.
+  3. CTO (final fallback).      4. CEO / founder (final fallback).
+Web search is used when Hunter has nobody in tiers 1-2, or when Hunter is switched off. A web-search contact has no
+email yet (status "needs email") and its source page is shown so a person can verify it.
+HUNTER_ENABLED=0 in .env makes the code skip Hunter entirely (no credits used).
 
 HOW STAGE 2 DECISIONS ARE MADE IN CODE (added 2026-12-18)
 ---------------------------------------------------------

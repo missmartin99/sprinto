@@ -1,18 +1,22 @@
 """PROCESSING: 'Scrape & collect data for the 10 shortlisted companies'.
 
-Sources per the map: company website, G2, Indeed, Wellfound, Greenhouse.
-G2 / Indeed / Wellfound actively block bots, so those are best effort: if blocked we record
-that fact instead of failing. Greenhouse has a public JSON API that works well.
+Per company we collect:
+  - pages: homepage + trust/security/compliance/careers/... (real links first, guessed paths as fallback), fetched in parallel
+  - trust_center: where their trust centre lives and which vendor runs it (Vanta, Drata, ... = rival -> "parked")
+  - compliance_mentions: short snippets where SOC 2 / ISO 27001 / HIPAA / GDPR are mentioned
+  - jobs / job_signals: open roles from Greenhouse, Lever or Ashby, and the ones that mention compliance work
+  - third_party: G2 / Indeed / Wellfound (best effort; they mostly block bots)
 """
+import html as htmllib
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote_plus, urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
-from . import config, mock_data
-from . import llm
+from . import config, llm, mock_data
 from .llm import normalize
 
 log = logging.getLogger(__name__)
@@ -45,7 +49,8 @@ def _text(html: str, limit: int = 3000, strip_nav: bool = True) -> str:
     return text[:limit]
 
 
-# Pages we look for. Keywords are matched against link text/paths found on the homepage (real links beat guessed URLs).
+# ---------------------------------------------------------------- link discovery
+# Keywords are matched against link text/paths found on the homepage (real links beat guessed URLs).
 LINK_KEYWORDS = {"trust": ("trust", "security"), "compliance": ("compliance", "soc 2", "soc2", "iso 27001"),
                  "careers": ("careers", "jobs", "join us", "we're hiring", "work with us"),
                  "enterprise": ("enterprise",), "pricing": ("pricing",), "customers": ("customers", "case stud"),
@@ -55,6 +60,22 @@ ATS_PATTERNS = {
     "lever": re.compile(r"jobs\.(?:eu\.)?lever\.co/([\w-]+)", re.I),
     "ashby": re.compile(r"jobs\.ashbyhq\.com/([\w%.-]+)", re.I),
 }
+# Trust centres are often hosted off the company's own domain (trust.company.ai, or a compliance vendor's host).
+TRUST_SUBDOMAINS = ("trust.", "security.", "trustcenter.", "trust-center.")
+TRUST_VENDOR_HOSTS = ("vanta.com", "drata.com", "secureframe.com", "thoropass.com", "safebase.io", "whistic.com",
+                      "conveyor.com", "trustcloud.ai", "scrut.io", "hyperproof.io", "sprinto.com")
+
+# vendor -> (regex, role). "rival" = sells compliance automation, so the company has already solved this -> parked.
+TRUST_VENDORS = {
+    "Vanta": (r"\bvanta\b", "rival"), "Drata": (r"\bdrata\b", "rival"), "Secureframe": (r"\bsecureframe\b", "rival"),
+    "Thoropass": (r"\bthoropass\b|\blaika\b", "rival"), "Scrut": (r"\bscrut\.io\b|\bscrut automation\b", "rival"),
+    "Hyperproof": (r"\bhyperproof\b", "rival"), "Anecdotes": (r"\banecdotes\.ai\b", "rival"),
+    "TrustCloud": (r"\btrustcloud\b", "rival"), "Sprinto": (r"\bsprinto\b", "customer"),
+    "SafeBase": (r"\bsafebase\b", "platform"), "Whistic": (r"\bwhistic\b", "platform"), "Conveyor": (r"\bconveyor\.com\b", "platform"),
+}
+COMPLIANCE_TERMS = {"SOC 2": r"soc ?2", "ISO 27001": r"iso ?27001", "HIPAA": r"hipaa", "GDPR": r"gdpr", "PCI DSS": r"pci[- ]?dss"}
+STRONG_JOB_TERMS = re.compile(r"soc ?2|iso ?27001|\bgrc\b|hipaa|pci[- ]?dss|security questionnaire", re.I)
+JOB_TITLE_TERMS = re.compile(r"secur|complian|\bgrc\b|\brisk\b|\bprivacy\b|\bciso\b|enterprise (account|sales)|\bsoc\b", re.I)
 
 
 def _same_site(host: str, domain: str) -> bool:
@@ -62,12 +83,17 @@ def _same_site(host: str, domain: str) -> bool:
 
 
 def _discover_links(html: str, domain: str) -> dict[str, str]:
-    """Find the site's real trust / careers / etc. pages from the links on a page."""
+    """Find the site's real trust / careers / etc. pages from the links on a page (incl. off-domain trust centres)."""
     found: dict[str, str] = {}
     for a in BeautifulSoup(html, "html.parser").find_all("a", href=True):
         url = urljoin(f"https://{domain}/", a["href"]).split("#")[0]
         u = urlparse(url)
-        if u.scheme not in ("http", "https") or not _same_site(u.netloc.removeprefix("www."), domain):
+        host = u.netloc.lower().removeprefix("www.")
+        if u.scheme not in ("http", "https"):
+            continue
+        if not _same_site(host, domain):
+            if host.startswith(TRUST_SUBDOMAINS) or any(host == v or host.endswith("." + v) for v in TRUST_VENDOR_HOSTS):
+                found.setdefault("trust_external", url)
             continue
         hay = f"{a.get_text(' ', strip=True)} {u.path} {u.netloc}".lower()
         for label, kws in LINK_KEYWORDS.items():
@@ -76,34 +102,68 @@ def _discover_links(html: str, domain: str) -> dict[str, str]:
     return found
 
 
-def _company_site(domain: str) -> tuple[dict, dict]:
-    """Returns ({label: text}, {label: raw html}). Real links from the homepage first, then guessed paths."""
-    pages: dict[str, str] = {}
-    raw: dict[str, str] = {}
+def detect_trust_center(raw: dict, urls: dict[str, str]) -> dict:
+    """Where the trust centre lives and which vendor runs it, from trust-related pages' HTML and links."""
+    keys = ("trust", "security", "trust_center", "trust_external")
+    trust_urls = {k: v for k, v in urls.items() if k in keys}
+    if not trust_urls and not any(k in raw for k in keys):
+        return {}
+    haystack = " ".join([raw.get(k, "") for k in keys] + list(trust_urls.values())).lower()
+    out = {"url": trust_urls.get("trust_external") or trust_urls.get("trust") or trust_urls.get("trust_center")
+           or trust_urls.get("security")}
+    for vendor, (pattern, role) in TRUST_VENDORS.items():
+        if re.search(pattern, haystack):
+            out.update(vendor=vendor, vendor_role=role)
+            break
+    return out
+
+
+def compliance_mentions(pages: dict) -> list[dict]:
+    """Short snippets around SOC 2 / ISO 27001 / ... mentions (trust pages first), so the model sees them in context."""
+    order = ["trust", "security", "trust_center", "trust_external", "compliance", "enterprise", "pricing", "home",
+             "customers", "blog", "news"]
+    out = []
+    for term, pat in COMPLIANCE_TERMS.items():
+        n = 0
+        for label in order + [k for k in pages if k not in order]:
+            m = re.search(pat, pages.get(label, ""), re.I)
+            if m:
+                s = pages[label]
+                out.append({"term": term, "page": label, "snippet": s[max(0, m.start() - 90): m.end() + 90]})
+                n += 1
+            if n >= 2:
+                break
+    return out[:12]
+
+
+# ---------------------------------------------------------------- fetching the site (in parallel)
+def _company_site(domain: str) -> tuple[dict, dict, dict]:
+    """Returns (page texts, raw html, discovered urls). All candidate pages are fetched in parallel."""
     home_html = _get(f"https://{domain}")
     if not home_html:
-        return pages, raw
-    raw["home"], pages["home"] = home_html, _text(home_html)
-    seen = {pages["home"][:300]}
+        return {}, {}, {}
+    found = _discover_links(home_html, domain)
+    plan: dict[str, str] = dict(found)                       # real links first ...
+    for label, path in SITE_PATHS.items():                   # ... then guessed paths for anything not linked
+        if label != "home":
+            plan.setdefault(label, f"https://{domain}{path}")
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        fetched = dict(zip(plan, ex.map(_get, plan.values())))
 
-    def add(label: str, url: str):
-        if label in pages:
-            return
-        html = _get(url)
+    pages = {"home": _text(home_html)}
+    raw = {"home": home_html}
+    seen = {pages["home"][:300]}
+    for label, html in fetched.items():
         if not html:
-            return
-        text = _text(html, 4000 if label in ("trust", "security", "compliance", "careers") else 3000)
-        if len(text) < 80 or text[:300] in seen:  # empty, or a single-page-app returning the homepage for any URL
-            return
+            continue
+        text = _text(html, 4000 if label in ("trust", "security", "compliance", "careers", "trust_external") else 3000)
+        if label == "trust_external":
+            raw[label] = html            # trust centres are often JavaScript apps: keep HTML even with little text
+        if len(text) < 80 or text[:300] in seen:   # empty, or a single-page-app returning the homepage for any URL
+            continue
         seen.add(text[:300])
         raw[label], pages[label] = html, text
-
-    for label, url in _discover_links(home_html, domain).items():
-        add(label, url)
-    for label, path in SITE_PATHS.items():  # fall back to guessed paths for anything not linked
-        if label != "home":
-            add(label, f"https://{domain}{path}")
-    return pages, raw
+    return pages, raw, found
 
 
 _PARKED = ("for sale", "buy this domain", "domain is available", "domain may be for sale", "this domain", "parked",
@@ -147,6 +207,7 @@ def resolve_domain(name: str, given: str | None, sector: str | None = None, stag
     return None
 
 
+# ---------------------------------------------------------------- jobs
 def _json(url: str):
     try:
         r = requests.get(url, headers=HEADERS, timeout=config.HTTP_TIMEOUT)
@@ -155,38 +216,64 @@ def _json(url: str):
         return None
 
 
-def _ats_jobs(kind: str, slug: str) -> list[str]:
-    """Open job titles from a public job-board API."""
+def _plain(html: str) -> str:
+    return re.sub(r"\s+", " ", BeautifulSoup(htmllib.unescape(html or ""), "html.parser").get_text(" ")).strip()
+
+
+def _ats_jobs(kind: str, slug: str) -> list[dict]:
+    """Open jobs [{title, text}] from a public job-board API (text = the full description)."""
     if kind == "greenhouse":
-        d = _json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs")
-        return [j["title"] for j in (d or {}).get("jobs", [])]
+        d = _json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true")
+        return [{"title": j["title"], "text": _plain(j.get("content", ""))} for j in (d or {}).get("jobs", [])]
     if kind == "lever":
         d = _json(f"https://api.lever.co/v0/postings/{slug}?mode=json")
-        return [j["text"] for j in d] if isinstance(d, list) else []
+        return [{"title": j["text"], "text": " ".join([j.get("descriptionPlain", ""), j.get("additionalPlain", "")] +
+                                                      [_plain(x.get("content", "")) for x in j.get("lists", [])])}
+                for j in d] if isinstance(d, list) else []
     if kind == "ashby":
         d = _json(f"https://api.ashbyhq.com/posting-api/job-board/{slug}")
-        return [j["title"] for j in (d or {}).get("jobs", [])]
+        return [{"title": j["title"], "text": j.get("descriptionPlain", "")} for j in (d or {}).get("jobs", [])]
     return []
 
 
-def find_jobs(name: str, raw_pages: dict) -> list[str]:
-    """Job titles: use the job board actually linked from the company's own pages; else guess slugs from the name."""
+def job_signals(jobs: list[dict]) -> list[dict]:
+    """Jobs that matter: a description naming SOC 2 / ISO 27001 / GRC..., or a security/compliance/enterprise-sales title."""
+    out = []
+    for j in jobs:
+        strong = STRONG_JOB_TERMS.search(j["text"])
+        if strong or JOB_TITLE_TERMS.search(j["title"]):
+            out.append({"title": j["title"],
+                        "why": f"description mentions {strong.group(0).upper()}" if strong else "title",
+                        "snippet": j["text"][max(0, strong.start() - 80): strong.end() + 80] if strong else ""})
+    return out[:15]
+
+
+def find_jobs(name: str, raw_pages: dict) -> tuple[list[str], list[dict]]:
+    """(titles, signals). Uses the job board linked from the company's own pages; else guesses slugs from the name."""
     html = " ".join(raw_pages.get(k, "") for k in ("careers", "home"))
     tried = set()
+    jobs: list[dict] = []
     for kind, pat in ATS_PATTERNS.items():          # 1) boards linked/embedded on their site
         for slug in dict.fromkeys(pat.findall(html)):
             if slug.lower() in ("embed", "jobs", "j", "v1"):
                 continue
             tried.add((kind, slug.lower()))
             if jobs := _ats_jobs(kind, slug):
-                return jobs[:120]
-    for slug in dict.fromkeys([normalize(name), name.lower().replace(" ", "-")]):   # 2) guesses
-        for kind in ATS_PATTERNS:
-            if (kind, slug) not in tried and (jobs := _ats_jobs(kind, slug)):
-                return jobs[:120]
-    return []
+                break
+        if jobs:
+            break
+    if not jobs:
+        for slug in dict.fromkeys([normalize(name), name.lower().replace(" ", "-")]):   # 2) guesses
+            for kind in ATS_PATTERNS:
+                if (kind, slug) not in tried and (jobs := _ats_jobs(kind, slug)):
+                    break
+            if jobs:
+                break
+    jobs = jobs[:150]
+    return [j["title"] for j in jobs], job_signals(jobs)
 
 
+# ---------------------------------------------------------------- third party + assembly
 def _best_effort(url: str) -> str | None:
     html = _get(url)
     return _text(html, 1500) if html else None
@@ -206,8 +293,12 @@ def scrape_company(co: dict) -> dict:
     if domain != co.get("domain"):
         log.info("%s: domain %s -> %s", name, co.get("domain"), domain)
     co["domain"] = domain
-    pages, raw = _company_site(domain) if domain else ({}, {})
-    data: dict = {"pages": pages, "jobs": find_jobs(name, raw) if domain else [], "third_party": {}}
+    pages, raw, urls = _company_site(domain) if domain else ({}, {}, {})
+    titles, signals = find_jobs(name, raw) if domain else ([], [])
+    data: dict = {"trust_center": detect_trust_center(raw, urls), "compliance_mentions": compliance_mentions(pages),
+                  "job_signals": signals, "jobs": titles, "pages": pages, "third_party": {}}
+    if data["trust_center"].get("vendor"):
+        log.info("%s: trust centre vendor %s (%s)", name, data["trust_center"]["vendor"], data["trust_center"]["vendor_role"])
     q = quote_plus(name)
     for label, url in {
         "g2": f"https://www.g2.com/search?query={q}",
