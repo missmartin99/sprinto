@@ -25,6 +25,7 @@ def run_daily() -> list[dict]:
 
         # 2. Scrape & collect data (company site, G2, Indeed, Wellfound, Greenhouse)
         scraped = scraper.scrape_company(co)
+        db.set_domain(company_id, co.get("domain"))  # scraper verifies/repairs the domain
 
         # 3. AI: evaluate against Stage 2 ICP rubrics
         verdict = llm.evaluate_icp(co, scraped)

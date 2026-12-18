@@ -1,4 +1,4 @@
-"""AI column: Gemini API. Two jobs: (1) extract/shortlist companies, (2) evaluate against ICP rubrics."""
+"""AI column: OpenAI API (GPT-4.1). Two jobs: (1) extract/shortlist companies, (2) evaluate against ICP rubrics."""
 import json
 import logging
 import re
@@ -10,30 +10,32 @@ log = logging.getLogger(__name__)
 _client = None
 
 
-def _gemini():
+def _openai():
     global _client
     if _client is None:
-        from google import genai
-        if not config.GEMINI_API_KEY:
-            raise RuntimeError("GEMINI_API_KEY is not set (or use MOCK_MODE=1)")
-        _client = genai.Client(api_key=config.GEMINI_API_KEY)
+        from openai import OpenAI
+        if not config.OPENAI_API_KEY:
+            raise RuntimeError("OPENAI_API_KEY is not set (or use MOCK_MODE=1)")
+        _client = OpenAI(api_key=config.OPENAI_API_KEY)
     return _client
 
 
 def _ask_json(prompt: str, retries: int = 3):
-    from google.genai import types
+    """Ask the model for a JSON object (json_object mode requires the top level to be an object)."""
     for attempt in range(retries):
         try:
-            resp = _gemini().models.generate_content(
-                model=config.GEMINI_MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1),
+            resp = _openai().chat.completions.create(
+                model=config.OPENAI_MODEL,
+                messages=[{"role": "system", "content": "You are a precise analyst. Reply with a single JSON object only."},
+                          {"role": "user", "content": prompt}],
+                response_format={"type": "json_object"},
+                temperature=0.1,
             )
-            return json.loads(resp.text)
+            return json.loads(resp.choices[0].message.content)
         except Exception as e:
-            log.warning("Gemini call failed (%s), attempt %d/%d", e, attempt + 1, retries)
+            log.warning("OpenAI call failed (%s), attempt %d/%d", e, attempt + 1, retries)
             time.sleep(2 ** attempt)
-    raise RuntimeError("Gemini failed after retries")
+    raise RuntimeError("OpenAI failed after retries")
 
 
 _SUFFIXES = {"inc", "llc", "ltd", "corp", "co", "gmbh", "plc", "technologies", "technology", "labs", "ai", "io", "hq"}
@@ -59,12 +61,12 @@ def shortlist_companies(articles: list[dict]) -> list[dict]:
 Rubric:
 {config.STAGE1_RUBRIC}
 For each article that qualifies, return one object. Skip all others.
-Return a JSON list: [{{"name": str, "domain": str|null (official website domain only if you are confident),
-"funding_stage": "Series A"|"Series B"|"Series C", "sector": str, "source": str, "source_url": str}}]
+Return a JSON object: {{"companies": [{{"name": str, "domain": str|null (official website domain only if you are confident),
+"funding_stage": "Series A"|"Series B"|"Series C", "sector": str, "source": str, "source_url": str}}]}}
 
 Articles:
 {json.dumps(batch, indent=1)}"""
-        for co in _ask_json(prompt) or []:
+        for co in (_ask_json(prompt) or {}).get("companies", []):
             key = normalize(co.get("name", ""))
             if key and key not in found:
                 co["norm_name"] = key

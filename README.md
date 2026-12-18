@@ -13,7 +13,7 @@ finds a point of contact, and records the result. Built from the "Components Map
 | Context: Stage 1 / Stage 2 / POC rubrics | `lead_agent/config.py` (`STAGE1_RUBRIC`, `STAGE2_RUBRIC`, `POC_TIERS`) |
 | Processing: shortlist 10, dedupe | `pipeline.py` + `llm.shortlist_companies` |
 | Processing: scrape and collect | `scraper.scrape_company` |
-| AI (Gemini): evaluate vs rubrics | `llm.evaluate_icp` |
+| AI (OpenAI GPT-4.1): evaluate vs rubrics | `llm.evaluate_icp` |
 | Hunter.io: contacts by role hierarchy | `lead_agent/hunter.py` |
 | Database: store data | `lead_agent/db.py` (SQLite) |
 | Dashboard + Output: daily record | `dashboard.py` (Streamlit) |
@@ -22,7 +22,7 @@ finds a point of contact, and records the result. Built from the "Components Map
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env        # add GEMINI_API_KEY and HUNTER_API_KEY
+cp .env.example .env        # add OPENAI_API_KEY and HUNTER_API_KEY
 ```
 
 ## Run
@@ -39,7 +39,7 @@ streamlit run dashboard.py         # view and update leads
 - G2, Indeed and Wellfound block scrapers, so those are best effort; the agent records "unavailable"
   and relies on the company site and the Greenhouse API. Say this honestly in your report.
 - Hunter.io is only called for ICP-fit companies to save credits.
-- Gemini may guess a wrong company domain; the pipeline passes `domain=null` through safely.
-- Evidence quotes come from scraped text only; the rubric tells Gemini not to invent any.
+- OpenAI may guess a wrong company domain; the pipeline passes `domain=null` through safely.
+- Evidence quotes come from scraped text only; the rubric tells OpenAI not to invent any.
 - The map's title mentions outreach, but its output stops at a daily record. This project does
   not send emails, which also keeps it clear of spam rules. Add a send step only after review.

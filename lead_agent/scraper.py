@@ -44,6 +44,23 @@ def _company_site(domain: str) -> dict:
     return pages
 
 
+def _site_matches(domain: str, name: str) -> bool:
+    """True if the homepage at `domain` actually mentions the company (guards against wrong/guessed domains)."""
+    html = _get(f"https://{domain}")
+    return bool(html) and normalize(name) in normalize(_text(html, 6000) + " " + (BeautifulSoup(html, "html.parser").title.string or "" if BeautifulSoup(html, "html.parser").title else ""))
+
+
+def resolve_domain(name: str, given: str | None) -> str | None:
+    """Verify the LLM-supplied domain; if missing or wrong, try likely domains for the company name."""
+    slug = normalize(name)
+    candidates = ([given.lower().removeprefix("www.")] if given else []) + [
+        f"{slug}.com", f"{slug}.io", f"{slug}.ai", f"get{slug}.com", f"{slug}hq.com", f"{slug}.co", f"use{slug}.com"]
+    for d in dict.fromkeys(candidates):
+        if _site_matches(d, name):
+            return d
+    return None
+
+
 def _greenhouse_jobs(name: str) -> list[str]:
     for slug in {normalize(name), name.lower().replace(" ", "-")}:
         try:
@@ -69,7 +86,11 @@ def scrape_company(co: dict) -> dict:
     if config.MOCK_MODE:
         return mock_data.SCRAPE.get(co["name"], {"pages": {}, "jobs": [], "keyword_hits": {}})
 
-    name, domain = co["name"], co.get("domain")
+    name = co["name"]
+    domain = resolve_domain(name, co.get("domain"))
+    if domain != co.get("domain"):
+        log.info("%s: domain %s -> %s", name, co.get("domain"), domain)
+    co["domain"] = domain
     data: dict = {"pages": _company_site(domain) if domain else {}, "jobs": _greenhouse_jobs(name), "third_party": {}}
     q = quote_plus(name)
     for label, url in {

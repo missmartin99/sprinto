@@ -104,3 +104,8 @@ def daily_records(run_date: str | None = None, icp_only: bool = True) -> list[di
 def update_status(record_id: int, status: str):
     with connect() as c:
         c.execute("UPDATE daily_records SET status=? WHERE id=?", (status, record_id))
+
+
+def set_domain(company_id: int, domain: str | None):
+    with connect() as c:
+        c.execute("UPDATE companies SET domain=? WHERE id=?", (domain, company_id))

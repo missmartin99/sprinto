@@ -5,8 +5,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1")
 HUNTER_API_KEY = os.getenv("HUNTER_API_KEY", "")
 DB_PATH = os.getenv("DB_PATH", "leads.db")
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata")
@@ -56,7 +56,7 @@ POC_TIERS = [
     ("CEO", ["chief executive officer", "ceo", "co-founder & ceo", "co-founder and ceo", "founder"]),
 ]
 
-# Keywords counted while scraping (cheap pre-signal handed to Gemini as evidence)
+# Keywords counted while scraping (cheap pre-signal handed to OpenAI as evidence)
 SIGNAL_KEYWORDS = {
     "security": ["security", "penetration test", "sso", "saml", "trust center", "trust centre", "encryption"],
     "compliance": ["soc 2", "soc2", "iso 27001", "gdpr", "hipaa", "pci", "compliance", "grc"],
