@@ -29,10 +29,14 @@ RSS_FEEDS = {
 
 # ---- CONTEXT: rubrics -------------------------------------------------------
 STAGE1_RUBRIC = """\
-A company qualifies for the shortlist only if ALL are true:
+A company qualifies for the shortlist only if BOTH are true:
 - It recently announced (or is reported to have) a funding round at Series A, Series B or Series C.
-- It sells B2B software / SaaS (not consumer apps, hardware, fintech lenders, crypto, services agencies).
-- The article names the company clearly enough to identify it.
+- It sells a software product (SaaS, platform, API or developer tool) to businesses. Exclude consumer apps,
+  hardware, manufacturing, agencies/consultancies and other services firms, lenders and crypto.
+Also: the article must name the company clearly enough to identify it. Do not judge anything else here;
+later stages check competitors, security needs and whether the company is still operating.
+For "domain": give the official website only if it appears in the article text. Otherwise return null.
+Never guess a domain.
 """
 
 STAGE2_RUBRIC = """\

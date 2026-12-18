@@ -61,7 +61,7 @@ def shortlist_companies(articles: list[dict]) -> list[dict]:
 Rubric:
 {config.STAGE1_RUBRIC}
 For each article that qualifies, return one object. Skip all others.
-Return a JSON object: {{"companies": [{{"name": str, "domain": str|null (official website domain only if you are confident),
+Return a JSON object: {{"companies": [{{"name": str, "domain": str|null (only if it appears in the article text; otherwise null, never guess),
 "funding_stage": "Series A"|"Series B"|"Series C", "sector": str, "source": str, "source_url": str}}]}}
 
 Articles:
