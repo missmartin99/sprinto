@@ -14,6 +14,26 @@ TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata")
 MOCK_MODE = os.getenv("MOCK_MODE", "0") == "1"
 
 HUNTER_LIMIT = 10             # max emails per Hunter call (free plan cap is 10)
+# ---- email drafting / human gate / feedback loop (Session 3) ----
+EMAIL_MODE = os.getenv("EMAIL_MODE", "simulate")        # simulate = write .eml files | test = Gmail API to the test inbox.
+TEST_INBOX_EMAIL = os.getenv("TEST_INBOX_EMAIL", "")    # Live sending to prospects is deliberately not implemented.
+SENDER_NAME = os.getenv("SENDER_NAME", "")              # signs the draft locally; never sent to the model
+EMBED_MODEL = os.getenv("EMBED_MODEL", "text-embedding-3-small")
+RETRIEVE_K = 5                  # corrections shown to the drafting model
+EMBED_BASELINE = 0.55           # cosine of unrelated texts is ~0.5 with text-embedding-3-small; rescale (cos-baseline)/(1-baseline)
+RETRIEVE_FLOOR = 0.45           # below this combined score nothing is passed (no padding with weak matches)
+RECENCY_HALF_LIFE_DAYS = 60     # lessons go stale: recent corrections count more
+DISAGREEMENT_FLAG = 40          # flag a segment/week whose average disagreement (0-100, lower is better) exceeds this
+DISAGREEMENT_MIN_N = 5          # show a score only once a segment/week has at least this many reviewed drafts
+MAX_EMAIL_WORDS = 120
+
+# Product claims the drafter may make. Anything not listed here must not appear in an email. Add only claims you
+# can stand behind (and, if you have them, approved customer references with permission).
+SPRINTO_FACTS = [
+    "Sprinto is a compliance automation platform.",
+    "Sprinto helps companies get SOC 2, ISO 27001 and similar certifications.",
+]
+
 SHORTLIST_SIZE = 10          # "Shortlist 10 companies"
 NEWS_LOOKBACK_DAYS = 7
 USER_AGENT = "Mozilla/5.0 (compatible; SprintoLeadAgent/1.0; class project)"

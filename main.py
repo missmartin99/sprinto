@@ -1,5 +1,6 @@
 """CLI + TRIGGER.
   python main.py run        run the workflow once now
+  python main.py draft      draft emails for qualified leads (they wait for human review)
   python main.py schedule   stay running; fires every weekday at 8 AM (TIMEZONE in .env)
 (or just use cron:  0 8 * * 1-5  cd /path/to/lead-agent && python main.py run)
 """
@@ -22,6 +23,10 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
     if cmd == "run":
         show(pipeline.run_daily())
+    elif cmd == "draft":
+        from lead_agent import emailer
+        ids = emailer.draft_all()
+        print(f"{len(ids)} draft(s) created. Review them in the dashboard (Review drafts page). Nothing is sent until approved.")
     elif cmd == "schedule":
         from apscheduler.schedulers.blocking import BlockingScheduler
         sched = BlockingScheduler(timezone=config.TIMEZONE)

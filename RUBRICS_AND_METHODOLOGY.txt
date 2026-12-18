@@ -148,3 +148,27 @@ PLANNED CHANGES (not yet applied)
 ---------------------------------
 Scraping (stage D): strip navigation text from pages, try /trust, /security and /jobs, follow the real careers
 links (many are JavaScript-rendered), and improve job-board lookup. Hiring (20 pts) is almost unreachable today.
+
+
+=====================================================================
+EMAIL DRAFTING + HUMAN GATE + FEEDBACK LOOP (Session 3)
+=====================================================================
+Flow: Draft -> Review -> Send. Nothing sends without a human yes, and nothing can ever be sent to a prospect:
+EMAIL_MODE=simulate writes .eml files to outbox/; EMAIL_MODE=test sends via Gmail API to TEST_INBOX_EMAIL only.
+
+Drafting (lead_agent/emailer.py)
+- Only qualified leads with a named contact (not parked, no rival trust centre, no active draft).
+- The hook must be one of a numbered list of verified facts copied from our own data (the model picks an id; it never writes the quote).
+- Fixed rules checked in code, never learned: <=120 words, greets by first name, names the company, one ask, no forbidden phrases,
+  no competitor names, no invented numbers, opt-out line. Violations trigger one retry, then are flagged for the reviewer.
+- Scraped text is wrapped in <data> tags and treated as untrusted (prompt-injection defence).
+
+Review (pages/1_Review_drafts.py): approve as is / approve with edits / reject. A reason is required for edits and rejections.
+
+Feedback loop (lead_agent/feedback.py)
+Act (draft) -> Signal (approve/edit/reject) -> Capture (before/after + situation) -> Store (corrections table, embedded)
+-> Retrieve (top 5, same contact segment, hybrid BM25 + embeddings, recency half-life 60 days, score floor 0.45; below floor = pass nothing)
+-> Apply (shown to the drafter as evidence, not rules).
+Measure: disagreement 0-100 (approved untouched 0, edited = share of text changed, rejected 100), per week and segment,
+shown only once n >= 5, flagged above 40. Fewer edits does not mean better emails: keep sampling.
+The retrieval floor is provisional (calibrated on a handful of cases) and should be re-tuned with real corrections.

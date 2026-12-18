@@ -37,6 +37,36 @@ CREATE TABLE IF NOT EXISTS daily_records (
     status TEXT NOT NULL DEFAULT 'new',
     UNIQUE (run_date, company_id)
 );
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id INTEGER NOT NULL REFERENCES daily_records(id),
+    created_at TEXT NOT NULL,
+    to_name TEXT, to_role TEXT, to_tier TEXT, to_email TEXT,
+    subject TEXT NOT NULL,         -- what the system produced (never overwritten)
+    body TEXT NOT NULL,
+    hook_quote TEXT, hook_source TEXT,
+    flags TEXT,                    -- JSON list of rule violations the reviewer must see
+    segment TEXT,
+    context TEXT,                  -- JSON: stage, sector, tier, role, signals
+    retrieved_ids TEXT,            -- JSON list of corrections that were shown to the model
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | edited | rejected
+    final_subject TEXT, final_body TEXT, why_tags TEXT, why_note TEXT, reviewed_at TEXT,
+    disagreement REAL,             -- 0 approved untouched, share of text changed if edited, 100 if rejected
+    send_status TEXT, send_mode TEXT, sent_to TEXT, sent_at TEXT, send_error TEXT
+);
+CREATE TABLE IF NOT EXISTS corrections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    draft_id INTEGER NOT NULL REFERENCES drafts(id),
+    created_at TEXT NOT NULL,
+    action TEXT NOT NULL,          -- edited | rejected
+    segment TEXT, stage TEXT, sector TEXT, contact_tier TEXT, contact_role TEXT,
+    triggers TEXT,                 -- JSON list of the signals in play
+    situation TEXT,                -- the text that is embedded and searched
+    before_subject TEXT, before_body TEXT, after_subject TEXT, after_body TEXT,
+    changed_parts TEXT,            -- JSON list: subject / hook / body / cta
+    why_tags TEXT, why_note TEXT,
+    embedding TEXT                 -- JSON list of floats
+);
 """
 
 
