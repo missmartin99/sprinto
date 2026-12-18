@@ -29,3 +29,17 @@ def test_find_jobs_prefers_linked_board(monkeypatch):
     monkeypatch.setattr(scraper, "_ats_jobs", lambda kind, slug: calls.append((kind, slug)) or (["Security Engineer"] if (kind, slug) == ("lever", "acme-co") else []))
     assert scraper.find_jobs("Acme", {"careers": HTML}) == ["Security Engineer"]
     assert calls[0] == ("lever", "acme-co")
+
+
+def test_resolve_domain_falls_back_to_web_search(monkeypatch):
+    monkeypatch.setattr(scraper, "_live_homepage", lambda d, n: "real site text" if d == "found-site.io" else None)
+    monkeypatch.setattr(scraper.llm, "site_matches_company", lambda *a: True)
+    monkeypatch.setattr(scraper.llm, "find_domain_web", lambda *a: "found-site.io")
+    assert scraper.resolve_domain("Zork", None, "SaaS", "Series A") == "found-site.io"
+
+
+def test_resolve_domain_rejects_unverified_web_answer(monkeypatch):
+    monkeypatch.setattr(scraper, "_live_homepage", lambda d, n: "text" if d == "wrong.com" else None)
+    monkeypatch.setattr(scraper.llm, "site_matches_company", lambda *a: False)
+    monkeypatch.setattr(scraper.llm, "find_domain_web", lambda *a: "wrong.com")
+    assert scraper.resolve_domain("Zork", None) is None

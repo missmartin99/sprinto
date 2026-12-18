@@ -124,16 +124,26 @@ def _live_homepage(domain: str, name: str) -> str | None:
     return f"{title} {text}" if normalize(name) in normalize(f"{title} {text}") else None
 
 
-def resolve_domain(name: str, given: str | None, sector: str | None = None) -> str | None:
+def resolve_domain(name: str, given: str | None, sector: str | None = None, stage: str | None = None) -> str | None:
     """Find the company's real site: try the given domain, then likely guesses. Each live candidate must also
     pass a model check that it is the company described (stops e.g. Axis Communications for the Axis fintech)."""
     slug = normalize(name)
     candidates = ([given.lower().removeprefix("www.")] if given else []) + [
         f"{slug}.com", f"{slug}.io", f"{slug}.ai", f"get{slug}.com", f"{slug}hq.com", f"{slug}.co", f"use{slug}.com"]
-    for d in dict.fromkeys(candidates):
+    tried: set[str] = set()
+
+    def check(d: str) -> bool:
+        tried.add(d)
         text = _live_homepage(d, name)
-        if text and (config.MOCK_MODE or llm.site_matches_company(name, sector, text)):
+        return bool(text) and (config.MOCK_MODE or llm.site_matches_company(name, sector, text))
+
+    for d in dict.fromkeys(candidates):          # 1) the given domain, then cheap name-based guesses
+        if check(d):
             return d
+    found = llm.find_domain_web(name, sector, stage)   # 2) fallback: web search, verified like any other
+    if found and found not in tried and check(found):
+        log.info("%s: domain found by web search -> %s", name, found)
+        return found
     return None
 
 
@@ -192,7 +202,7 @@ def scrape_company(co: dict) -> dict:
         return mock_data.SCRAPE.get(co["name"], {"pages": {}, "jobs": [], "keyword_hits": {}})
 
     name = co["name"]
-    domain = resolve_domain(name, co.get("domain"), co.get("sector"))
+    domain = resolve_domain(name, co.get("domain"), co.get("sector"), co.get("funding_stage"))
     if domain != co.get("domain"):
         log.info("%s: domain %s -> %s", name, co.get("domain"), domain)
     co["domain"] = domain

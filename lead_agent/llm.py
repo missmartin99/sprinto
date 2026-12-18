@@ -160,12 +160,36 @@ def evaluate_icp(company: dict, scraped: dict) -> dict:
 
 def site_matches_company(company_name: str, sector: str | None, site_text: str) -> bool:
     """Cheap sanity check: does this website belong to the company we are looking for?"""
-    out = _ask_json(f"""A startup called "{company_name}" (sector: {sector or 'unknown'}) recently raised funding.
-Below is the beginning of the text from a website. Is this website clearly the official site of THAT company
-(not a different company with a similar name)? If unsure, answer false.
+    out = _ask_json(f"""A startup called "{company_name}" recently raised funding. A news summary describes it roughly as:
+"{sector or 'unknown'}". That description is approximate and may be inaccurate, so do NOT reject a site just because
+its wording differs. Below is text from a website. Is it the official site of a company with THIS name that could
+plausibly be that startup? Answer false only if it is clearly a DIFFERENT company: a different kind of business
+(for example hardware or a manufacturer when a software startup is expected), a different industry altogether, or
+a different organisation that merely shares the name. If the brand name matches and nothing contradicts it, answer true.
 Return JSON: {{"match": bool, "reason": str}}
 
 WEBSITE TEXT:
 {site_text[:1500]}""")
     log.info("domain check %s: %s (%s)", company_name, out.get("match"), str(out.get("reason", ""))[:90])
     return bool(out.get("match"))
+
+
+def find_domain_web(name: str, sector: str | None, stage: str | None) -> str | None:
+    """Ask the model (with OpenAI web search) for a company's official website domain. Always verify the answer."""
+    if config.MOCK_MODE:
+        return None
+    try:
+        resp = _openai().responses.create(
+            model=config.OPENAI_MODEL, tools=[{"type": "web_search_preview"}],
+            input=(f'Find the official website domain of the startup "{name}" (sector: {sector or "unknown"}), which '
+                   f'recently raised a {stage or "funding"} round. Reply with JSON only: {{"domain": "example.com" or null}}. '
+                   "Return null if you cannot find it; never guess."))
+        m = re.search(r"\{.*?\}", resp.output_text, re.S)
+        d = (json.loads(m.group(0)).get("domain") if m else None) or None
+    except Exception as e:  # web search is a fallback: never break the run
+        log.warning("web domain lookup failed for %s: %s", name, e)
+        return None
+    if not d:
+        return None
+    d = re.sub(r"^https?://", "", d.strip().lower()).split("/")[0].removeprefix("www.")
+    return d if "." in d else None
