@@ -1,0 +1,106 @@
+"""SQLite storage: 'Store all relevant data for ICP-fit companies in the database'."""
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import date
+
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS companies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    norm_name TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    domain TEXT,
+    funding_stage TEXT,
+    sector TEXT,
+    source TEXT,
+    source_url TEXT,
+    first_seen TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS daily_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_date TEXT NOT NULL,
+    company_id INTEGER NOT NULL REFERENCES companies(id),
+    icp_fit INTEGER NOT NULL,
+    score INTEGER,
+    reasons TEXT,           -- JSON list
+    evidence TEXT,          -- JSON list of {signal, quote, source}
+    scraped TEXT,           -- JSON blob of raw scrape summary
+    poc_name TEXT,
+    poc_email TEXT,
+    poc_role TEXT,
+    poc_tier TEXT,
+    poc_confidence INTEGER,
+    status TEXT NOT NULL DEFAULT 'new',
+    UNIQUE (run_date, company_id)
+);
+"""
+
+
+@contextmanager
+def connect():
+    conn = sqlite3.connect(config.DB_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init():
+    with connect() as c:
+        c.executescript(SCHEMA)
+
+
+def known_company_names() -> set[str]:
+    with connect() as c:
+        return {r["norm_name"] for r in c.execute("SELECT norm_name FROM companies")}
+
+
+def upsert_company(co: dict) -> int:
+    with connect() as c:
+        c.execute(
+            """INSERT OR IGNORE INTO companies
+               (norm_name, name, domain, funding_stage, sector, source, source_url, first_seen)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (co["norm_name"], co["name"], co.get("domain"), co.get("funding_stage"),
+             co.get("sector"), co.get("source"), co.get("source_url"), date.today().isoformat()),
+        )
+        return c.execute("SELECT id FROM companies WHERE norm_name=?", (co["norm_name"],)).fetchone()["id"]
+
+
+def save_record(company_id: int, ev: dict, scraped: dict, poc: dict | None):
+    poc = poc or {}
+    with connect() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO daily_records
+               (run_date, company_id, icp_fit, score, reasons, evidence, scraped,
+                poc_name, poc_email, poc_role, poc_tier, poc_confidence, status)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (date.today().isoformat(), company_id, int(ev["icp_fit"]), ev.get("score"),
+             json.dumps(ev.get("reasons", [])), json.dumps(ev.get("evidence", [])),
+             json.dumps(scraped)[:20000],
+             poc.get("name"), poc.get("email"), poc.get("role"), poc.get("tier"), poc.get("confidence"),
+             "new" if poc.get("email") else ("no contact found" if ev["icp_fit"] else "new")),
+        )
+
+
+def daily_records(run_date: str | None = None, icp_only: bool = True) -> list[dict]:
+    q = """SELECT r.*, c.name, c.domain, c.funding_stage, c.sector, c.source_url
+           FROM daily_records r JOIN companies c ON c.id = r.company_id WHERE 1=1"""
+    args: list = []
+    if run_date:
+        q += " AND r.run_date=?"
+        args.append(run_date)
+    if icp_only:
+        q += " AND r.icp_fit=1"
+    q += " ORDER BY r.run_date DESC, r.score DESC"
+    with connect() as c:
+        return [dict(r) for r in c.execute(q, args)]
+
+
+def update_status(record_id: int, status: str):
+    with connect() as c:
+        c.execute("UPDATE daily_records SET status=? WHERE id=?", (status, record_id))

@@ -1,0 +1,88 @@
+"""AI column: Gemini API. Two jobs: (1) extract/shortlist companies, (2) evaluate against ICP rubrics."""
+import json
+import logging
+import re
+import time
+
+from . import config, mock_data
+
+log = logging.getLogger(__name__)
+_client = None
+
+
+def _gemini():
+    global _client
+    if _client is None:
+        from google import genai
+        if not config.GEMINI_API_KEY:
+            raise RuntimeError("GEMINI_API_KEY is not set (or use MOCK_MODE=1)")
+        _client = genai.Client(api_key=config.GEMINI_API_KEY)
+    return _client
+
+
+def _ask_json(prompt: str, retries: int = 3):
+    from google.genai import types
+    for attempt in range(retries):
+        try:
+            resp = _gemini().models.generate_content(
+                model=config.GEMINI_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1),
+            )
+            return json.loads(resp.text)
+        except Exception as e:
+            log.warning("Gemini call failed (%s), attempt %d/%d", e, attempt + 1, retries)
+            time.sleep(2 ** attempt)
+    raise RuntimeError("Gemini failed after retries")
+
+
+def normalize(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def shortlist_companies(articles: list[dict]) -> list[dict]:
+    """Stage 1 rubric: Series A-C, B2B software/SaaS. Returns candidate companies (deduped)."""
+    if config.MOCK_MODE:
+        return mock_data.CANDIDATES
+
+    found: dict[str, dict] = {}
+    for i in range(0, len(articles), 25):          # batch to keep prompts small
+        batch = articles[i:i + 25]
+        prompt = f"""You screen startup funding news.
+Rubric:
+{config.STAGE1_RUBRIC}
+For each article that qualifies, return one object. Skip all others.
+Return a JSON list: [{{"name": str, "domain": str|null (official website domain only if you are confident),
+"funding_stage": "Series A"|"Series B"|"Series C", "sector": str, "source": str, "source_url": str}}]
+
+Articles:
+{json.dumps(batch, indent=1)}"""
+        for co in _ask_json(prompt) or []:
+            key = normalize(co.get("name", ""))
+            if key and key not in found:
+                co["norm_name"] = key
+                found[key] = co
+    return list(found.values())
+
+
+def evaluate_icp(company: dict, scraped: dict) -> dict:
+    """Stage 2 rubric. Returns {icp_fit, score, reasons, evidence:[{signal, quote, source}]}."""
+    if config.MOCK_MODE:
+        hits = scraped.get("keyword_hits", {})
+        signals = [k for k, v in hits.items() if v >= 2]
+        fit = len(signals) >= 2
+        return {"icp_fit": fit, "score": min(100, 35 * len(signals)), "reasons": [f"signals: {', '.join(signals) or 'none'}"],
+                "evidence": [{"signal": s, "quote": f"{hits[s]} keyword hits", "source": "mock"} for s in signals]}
+
+    prompt = f"""You qualify B2B leads for a compliance-automation vendor.
+Rubric:
+{config.STAGE2_RUBRIC}
+Company: {company['name']} ({company.get('funding_stage')}, {company.get('sector')})
+Scraped data (the ONLY evidence you may use):
+{json.dumps(scraped)[:12000]}
+
+Return JSON: {{"icp_fit": bool, "score": 0-100, "reasons": [str],
+"evidence": [{{"signal": "security|compliance|enterprise|hiring", "quote": str (verbatim from scraped data), "source": str (page/url)}}]}}"""
+    out = _ask_json(prompt)
+    out["icp_fit"] = bool(out.get("icp_fit"))
+    return out

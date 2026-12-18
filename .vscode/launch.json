@@ -1,0 +1,38 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run pipeline (MOCK)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "args": ["run"],
+      "env": { "MOCK_MODE": "1" },
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Run pipeline (real APIs)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "args": ["run"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Scheduler (weekdays 8 AM)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "args": ["schedule"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Dashboard (Streamlit)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "streamlit",
+      "args": ["run", "dashboard.py"],
+      "console": "integratedTerminal"
+    }
+  ]
+}
