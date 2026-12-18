@@ -74,24 +74,57 @@ Articles:
     return list(found.values())
 
 
+_SCHEMA = """Return ONE JSON object with exactly these keys:
+{"gates": {"sells_b2b_software": {"pass": bool, "evidence": str}, "series_a_to_c": {"pass": bool, "evidence": str},
+           "not_competitor_or_auditor": {"pass": bool, "evidence": str}, "still_operating": {"pass": bool, "evidence": str}},
+ "fit": {"sells_to_larger_companies": {"points": int, "quote": str, "source": str},
+         "sensitive_data": {"points": int, "quote": str, "source": str},
+         "cloud_based": {"points": int, "quote": str, "source": str}},
+ "need": {"compliance_gap": {"points": int, "category": str, "quote": str, "source": str},
+          "hiring": {"points": int, "category": str, "quote": str, "source": str},
+          "moving_upmarket": {"points": int, "quote": str, "source": str},
+          "recent_funding": {"points": int, "quote": str, "source": str}},
+ "fit_total": int, "need_total": int, "total": int,
+ "parked": bool, "parked_reason": str,
+ "decision": "qualify"|"borderline"|"skip"|"parked",
+ "decision_reason": str}
+Use "no evidence found" as the quote when there is none. Quotes must be verbatim from the scraped data."""
+
+
+def _flatten(out: dict) -> dict:
+    """Map the rubric's structured result onto the fields the DB/dashboard use."""
+    decision = out.get("decision", "skip")
+    if decision not in ("qualify", "borderline", "skip", "parked"):
+        decision = "skip"
+    evidence = []
+    for group in ("fit", "need"):
+        for name, sig in (out.get(group) or {}).items():
+            if sig.get("points"):
+                evidence.append({"signal": f"{group}:{name} (+{sig['points']})", "quote": sig.get("quote", ""),
+                                 "source": sig.get("source", "")})
+    reasons = [out.get("decision_reason", "")]
+    failed = [f"Gate failed - {k}: {g.get('evidence', '')}" for k, g in (out.get("gates") or {}).items() if not g.get("pass")]
+    if out.get("parked"):
+        failed.append(f"Parked: {out.get('parked_reason', '')}")
+    return {"icp_fit": decision in ("qualify", "borderline"), "decision": decision,
+            "score": out.get("total"), "fit_total": out.get("fit_total"), "need_total": out.get("need_total"),
+            "reasons": [r for r in reasons + failed if r], "evidence": evidence, "raw": out}
+
+
 def evaluate_icp(company: dict, scraped: dict) -> dict:
-    """Stage 2 rubric. Returns {icp_fit, score, reasons, evidence:[{signal, quote, source}]}."""
+    """Stage 2 rubric (Sprinto FIT + NEED scoring). Returns icp_fit, decision, score, reasons, evidence."""
     if config.MOCK_MODE:
         hits = scraped.get("keyword_hits", {})
         signals = [k for k, v in hits.items() if v >= 2]
-        fit = len(signals) >= 2
-        return {"icp_fit": fit, "score": min(100, 35 * len(signals)), "reasons": [f"signals: {', '.join(signals) or 'none'}"],
+        score = min(100, 35 * len(signals))
+        decision = "qualify" if score >= 65 else "borderline" if score >= 45 else "skip"
+        return {"icp_fit": decision != "skip", "decision": decision, "score": score,
+                "reasons": [f"signals: {', '.join(signals) or 'none'}"],
                 "evidence": [{"signal": s, "quote": f"{hits[s]} keyword hits", "source": "mock"} for s in signals]}
 
-    prompt = f"""You qualify B2B leads for a compliance-automation vendor.
-Rubric:
-{config.STAGE2_RUBRIC}
-Company: {company['name']} ({company.get('funding_stage')}, {company.get('sector')})
-Scraped data (the ONLY evidence you may use):
-{json.dumps(scraped)[:12000]}
-
-Return JSON: {{"icp_fit": bool, "score": 0-100, "reasons": [str],
-"evidence": [{{"signal": "security|compliance|enterprise|hiring", "quote": str (verbatim from scraped data), "source": str (page/url)}}]}}"""
-    out = _ask_json(prompt)
-    out["icp_fit"] = bool(out.get("icp_fit"))
-    return out
+    funding = {k: company.get(k) for k in ("funding_stage", "source", "source_url")}
+    company_block = (f"Name: {company['name']}\nWebsite: {company.get('domain') or 'unknown'}\n"
+                     f"Funding info from news: {json.dumps(funding)}")
+    prompt = (config.STAGE2_RUBRIC.replace("<<COMPANY>>", company_block)
+              .replace("<<SCRAPED>>", json.dumps(scraped)[:24000]) + "\n\n" + _SCHEMA)
+    return _flatten(_ask_json(prompt))

@@ -36,13 +36,76 @@ A company qualifies for the shortlist only if ALL are true:
 """
 
 STAGE2_RUBRIC = """\
-Mark the company ICP-fit if there is real evidence of at least TWO of these signals:
-1. Security: mentions of security posture, security team, trust centre, pen-testing, SSO/SAML, etc.
-2. Compliance: mentions or need for SOC 2, ISO 27001, GDPR, HIPAA, PCI-DSS or similar.
-3. Enterprise: sells to or is moving upmarket to enterprise customers (enterprise plan, 'contact sales',
-   security questionnaires, large-logo customers).
-4. Hiring signals: open roles in security, compliance, GRC, IT, or first enterprise sales hires.
-Do NOT invent evidence. If the scraped data does not support a signal, it does not count.
+You are a lead-qualification analyst for Sprinto, a compliance automation company
+(it helps companies get SOC 2, ISO 27001 and similar certifications).
+
+Your job is to answer two separate questions about one company:
+  A) Is this the kind of company Sprinto helps? (FIT, max 30 points)
+  B) Do they need it now? (NEED, max 70 points)
+Many SaaS companies pass A and fail B, so score them separately.
+
+RULES
+- Use ONLY the company data provided below. Never use outside knowledge or guess.
+- For every signal, quote the evidence verbatim and name the page it came from.
+  If there is no evidence, score 0 and write "no evidence found".
+- Work through the steps in order.
+
+COMPANY
+<<COMPANY>>
+
+SCRAPED DATA
+<<SCRAPED>>
+
+STEP 1: GATES
+Check all four. If ANY gate fails, stop and output decision = "skip" with the reason.
+1. Sells B2B software. Agencies, consultancies and consumer-only apps fail.
+2. Roughly Series A to C. If no funding info exists, estimate headcount from the data.
+   Pass if it is about 20 to 500 people, and mark it "GUESS (headcount)".
+3. Not a competitor or auditor. Companies that sell compliance automation or audit
+   services fail.
+4. Still operating. The site works and shows recent activity.
+
+STEP 2: FIT (max 30)
+- Sells to larger companies: 15 pts. Look for an enterprise tier, "Contact sales",
+  enterprise customer logos, SSO/SAML.
+- Handles sensitive data: 10 pts. Finance, health, HR or customer data.
+- Cloud-based product: 5 pts. Cloud hosting, API docs, integrations.
+
+STEP 3: NEED NOW (max 70)
+- Compliance gap (max 25). Look at the trust or security page and pick ONE:
+    25  says SOC 2 / ISO 27001 is "in progress" or planned
+    20  cites only the hosting provider's certificates (e.g. "we run on AWS")
+    15  vague claims like "enterprise-grade security", or no trust/security page
+    10  holds one framework but is missing another their market expects
+- Hiring (max 20). Look at the careers page and pick ONE:
+    20  a job post names SOC 2 or ISO 27001, or it looks like their first
+        security or compliance hire
+    10  their first enterprise sales hire
+     0  neither
+- Moving upmarket (15). Blog or news shows a new enterprise plan, a large customer
+  announced, or expansion into the US or EU.
+- Recent funding (10). A round raised in the last 12 months.
+
+STEP 4: PARKING CHECK (applies whatever the score)
+Set decision = "parked" if either is true:
+- The company already holds BOTH SOC 2 and ISO 27001.
+- Their trust center is run by a rival such as Vanta, Drata, Secureframe or Thoropass.
+
+STEP 5: DECISION
+- 65 or more: "qualify" (find the contact and draft the email)
+- 45 to 64: "borderline" (show to a human, and explain why it is borderline)
+- below 45: "skip" (explain why)
+
+OUTPUT
+Return a structured result with:
+- the 4 gates, each pass/fail with evidence
+- FIT points per signal, with evidence
+- NEED points per signal, with evidence and the category you chose
+- fit_total, need_total, total
+- parked: true/false and the reason
+- decision: qualify | borderline | skip | parked
+- decision_reason: 2 sentences, plain language, naming the strongest signal
+  and the biggest missing one
 """
 
 # Point-of-contact hierarchy: try tier 1, else tier 2, else tier 3.
@@ -64,4 +127,4 @@ SIGNAL_KEYWORDS = {
     "hiring": ["security engineer", "compliance", "grc", "head of security", "ciso", "enterprise account executive"],
 }
 
-STATUSES = ["new", "contacted", "replied", "meeting booked", "not interested", "no contact found"]
+STATUSES = ["new", "borderline - review", "contacted", "replied", "meeting booked", "not interested", "no contact found"]

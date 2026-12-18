@@ -29,10 +29,10 @@ def run_daily() -> list[dict]:
 
         # 3. AI: evaluate against Stage 2 ICP rubrics
         verdict = llm.evaluate_icp(co, scraped)
-        log.info("%s -> icp_fit=%s score=%s", co["name"], verdict["icp_fit"], verdict.get("score"))
+        log.info("%s -> %s score=%s", co["name"], verdict.get("decision"), verdict.get("score"))
 
         # 4. Hunter.io: find POC by role hierarchy (ICP-fit companies only, saves API credits)
-        poc = hunter.find_poc(co.get("domain")) if verdict["icp_fit"] else None
+        poc = hunter.find_poc(co.get("domain")) if verdict.get("decision") == "qualify" else None
 
         # 5. Store everything in the database
         db.save_record(company_id, verdict, scraped, poc)

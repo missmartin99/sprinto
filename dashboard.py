@@ -29,11 +29,11 @@ day = st.selectbox("Run date", dates)
 rows = [r for r in records if r["run_date"] == day]
 
 c1, c2, c3 = st.columns(3)
-c1.metric("ICP-fit companies", len(rows))
+c1.metric("Qualified / borderline", f"{sum(r['decision']=='qualify' for r in rows)} / {sum(r['decision']=='borderline' for r in rows)}")
 c2.metric("With POC email", sum(1 for r in rows if r["poc_email"]))
 c3.metric("Avg score", round(sum(r["score"] or 0 for r in rows) / len(rows)))
 
-df = pd.DataFrame(rows)[["name", "funding_stage", "sector", "score", "poc_name", "poc_role",
+df = pd.DataFrame(rows)[["name", "decision", "funding_stage", "sector", "score", "poc_name", "poc_role",
                          "poc_email", "status"]]
 st.dataframe(df, use_container_width=True, hide_index=True)
 st.download_button("Download CSV", df.to_csv(index=False), f"leads_{day}.csv", "text/csv")

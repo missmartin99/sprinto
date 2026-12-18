@@ -17,7 +17,8 @@ from .llm import normalize
 log = logging.getLogger(__name__)
 HEADERS = {"User-Agent": config.USER_AGENT}
 SITE_PATHS = {"home": "", "security": "/security", "trust": "/trust", "compliance": "/compliance",
-              "enterprise": "/enterprise", "careers": "/careers", "pricing": "/pricing"}
+              "enterprise": "/enterprise", "careers": "/careers", "pricing": "/pricing",
+              "trust_center": "/trust-center", "blog": "/blog", "news": "/news"}
 
 
 def _get(url: str) -> str | None:
@@ -44,10 +45,22 @@ def _company_site(domain: str) -> dict:
     return pages
 
 
+_PARKED = ("for sale", "buy this domain", "domain is available", "domain may be for sale", "this domain", "parked",
+           "make an offer", "premium domain", "domain name is for sale")
+
+
 def _site_matches(domain: str, name: str) -> bool:
-    """True if the homepage at `domain` actually mentions the company (guards against wrong/guessed domains)."""
+    """True if the homepage at `domain` is a live site that mentions the company (not a parked/for-sale page)."""
     html = _get(f"https://{domain}")
-    return bool(html) and normalize(name) in normalize(_text(html, 6000) + " " + (BeautifulSoup(html, "html.parser").title.string or "" if BeautifulSoup(html, "html.parser").title else ""))
+    if not html:
+        return False
+    soup = BeautifulSoup(html, "html.parser")
+    title = soup.title.string if soup.title and soup.title.string else ""
+    text = _text(html, 6000)
+    low = f"{title} {text}".lower()
+    if any(p in low[:1500] for p in _PARKED) or len(text) < 200:
+        return False
+    return normalize(name) in normalize(f"{title} {text}")
 
 
 def resolve_domain(name: str, given: str | None) -> str | None:

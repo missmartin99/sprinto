@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS daily_records (
     run_date TEXT NOT NULL,
     company_id INTEGER NOT NULL REFERENCES companies(id),
     icp_fit INTEGER NOT NULL,
+    decision TEXT,
     score INTEGER,
     reasons TEXT,           -- JSON list
     evidence TEXT,          -- JSON list of {signal, quote, source}
@@ -52,6 +53,9 @@ def connect():
 def init():
     with connect() as c:
         c.executescript(SCHEMA)
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(daily_records)")}
+        if "decision" not in cols:  # migrate databases created before the decision column existed
+            c.execute("ALTER TABLE daily_records ADD COLUMN decision TEXT")
 
 
 def known_company_names() -> set[str]:
@@ -76,14 +80,15 @@ def save_record(company_id: int, ev: dict, scraped: dict, poc: dict | None):
     with connect() as c:
         c.execute(
             """INSERT OR REPLACE INTO daily_records
-               (run_date, company_id, icp_fit, score, reasons, evidence, scraped,
+               (run_date, company_id, icp_fit, decision, score, reasons, evidence, scraped,
                 poc_name, poc_email, poc_role, poc_tier, poc_confidence, status)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (date.today().isoformat(), company_id, int(ev["icp_fit"]), ev.get("score"),
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (date.today().isoformat(), company_id, int(ev["icp_fit"]), ev.get("decision"), ev.get("score"),
              json.dumps(ev.get("reasons", [])), json.dumps(ev.get("evidence", [])),
              json.dumps(scraped)[:20000],
              poc.get("name"), poc.get("email"), poc.get("role"), poc.get("tier"), poc.get("confidence"),
-             "new" if poc.get("email") else ("no contact found" if ev["icp_fit"] else "new")),
+             "borderline - review" if ev.get("decision") == "borderline"
+             else "new" if poc.get("email") else ("no contact found" if ev["icp_fit"] else "new")),
         )
 
 
