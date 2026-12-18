@@ -36,8 +36,15 @@ def _ask_json(prompt: str, retries: int = 3):
     raise RuntimeError("Gemini failed after retries")
 
 
+_SUFFIXES = {"inc", "llc", "ltd", "corp", "co", "gmbh", "plc", "technologies", "technology", "labs", "ai", "io", "hq"}
+
+
 def normalize(name: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", name.lower())
+    """Lowercase, drop punctuation and generic legal/brand suffixes, so 'Acme, Inc.' == 'acme'."""
+    words = re.findall(r"[a-z0-9]+", name.lower())
+    while len(words) > 1 and words[-1] in _SUFFIXES:
+        words.pop()
+    return "".join(words)
 
 
 def shortlist_companies(articles: list[dict]) -> list[dict]:
