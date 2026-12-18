@@ -13,7 +13,7 @@ TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata")
 MOCK_MODE = os.getenv("MOCK_MODE", "0") == "1"
 
 SHORTLIST_SIZE = 10          # "Shortlist 10 companies"
-NEWS_LOOKBACK_DAYS = 3
+NEWS_LOOKBACK_DAYS = 7
 USER_AGENT = "Mozilla/5.0 (compatible; SprintoLeadAgent/1.0; class project)"
 HTTP_TIMEOUT = 12
 
@@ -22,9 +22,9 @@ RSS_FEEDS = {
     "TechCrunch": "https://techcrunch.com/category/startups/feed/",
     # Dealroom has no official public RSS; this is best effort and failures are ignored.
     "Dealroom": "https://dealroom.co/blog/feed",
-    "Google News (Series A)": "https://news.google.com/rss/search?q=%22Series+A%22+SaaS+raises&hl=en-US&gl=US&ceid=US:en",
-    "Google News (Series B)": "https://news.google.com/rss/search?q=%22Series+B%22+B2B+software+raises&hl=en-US&gl=US&ceid=US:en",
-    "Google News (Series C)": "https://news.google.com/rss/search?q=%22Series+C%22+B2B+SaaS+raises&hl=en-US&gl=US&ceid=US:en",
+    "Google News (Series A)": f"https://news.google.com/rss/search?q=%22Series+A%22+SaaS+raises+when:{NEWS_LOOKBACK_DAYS}d&hl=en-US&gl=US&ceid=US:en",
+    "Google News (Series B)": f"https://news.google.com/rss/search?q=%22Series+B%22+B2B+software+raises+when:{NEWS_LOOKBACK_DAYS}d&hl=en-US&gl=US&ceid=US:en",
+    "Google News (Series C)": f"https://news.google.com/rss/search?q=%22Series+C%22+B2B+SaaS+raises+when:{NEWS_LOOKBACK_DAYS}d&hl=en-US&gl=US&ceid=US:en",
 }
 
 # ---- CONTEXT: rubrics -------------------------------------------------------
