@@ -12,6 +12,7 @@ DB_PATH = os.getenv("DB_PATH", "leads.db")
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata")
 MOCK_MODE = os.getenv("MOCK_MODE", "0") == "1"
 
+HUNTER_LIMIT = 10             # max emails per Hunter call (free plan cap is 10)
 SHORTLIST_SIZE = 10          # "Shortlist 10 companies"
 NEWS_LOOKBACK_DAYS = 7
 USER_AGENT = "Mozilla/5.0 (compatible; SprintoLeadAgent/1.0; class project)"
@@ -60,6 +61,10 @@ COMPANY
 SCRAPED DATA
 <<SCRAPED>>
 
+STEP 0: DATA CHECK
+If the scraped data is empty, or clearly belongs to a different company than the one described
+above, output decision = "no_data" with the reason and stop. Do not score missing data.
+
 STEP 1: GATES
 Check all four. If ANY gate fails, stop and output decision = "skip" with the reason.
 1. Sells B2B software. Agencies, consultancies and consumer-only apps fail.
@@ -79,7 +84,8 @@ STEP 3: NEED NOW (max 70)
 - Compliance gap (max 25). Look at the trust or security page and pick ONE:
     25  says SOC 2 / ISO 27001 is "in progress" or planned
     20  cites only the hosting provider's certificates (e.g. "we run on AWS")
-    15  vague claims like "enterprise-grade security", or no trust/security page
+    15  vague claims like "enterprise-grade security", or no trust/security page (only if the
+        website itself was fetched successfully; if it was not, score 0 and write "not checked")
     10  holds one framework but is missing another their market expects
 - Hiring (max 20). Look at the careers page and pick ONE:
     20  a job post names SOC 2 or ISO 27001, or it looks like their first
@@ -107,7 +113,7 @@ Return a structured result with:
 - NEED points per signal, with evidence and the category you chose
 - fit_total, need_total, total
 - parked: true/false and the reason
-- decision: qualify | borderline | skip | parked
+- decision: qualify | borderline | skip | parked | no_data
 - decision_reason: 2 sentences, plain language, naming the strongest signal
   and the biggest missing one
 """

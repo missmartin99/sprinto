@@ -86,29 +86,54 @@ _SCHEMA = """Return ONE JSON object with exactly these keys:
           "recent_funding": {"points": int, "quote": str, "source": str}},
  "fit_total": int, "need_total": int, "total": int,
  "parked": bool, "parked_reason": str,
- "decision": "qualify"|"borderline"|"skip"|"parked",
+ "decision": "qualify"|"borderline"|"skip"|"parked"|"no_data",
  "decision_reason": str}
 Use "no evidence found" as the quote when there is none. Quotes must be verbatim from the scraped data."""
 
 
+_CAPS = {"fit": {"sells_to_larger_companies": 15, "sensitive_data": 10, "cloud_based": 5},
+         "need": {"compliance_gap": 25, "hiring": 20, "moving_upmarket": 15, "recent_funding": 10}}
+
+
+def _points(sig: dict, cap: int) -> int:
+    try:
+        return max(0, min(cap, int((sig or {}).get("points") or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _flatten(out: dict) -> dict:
-    """Map the rubric's structured result onto the fields the DB/dashboard use."""
-    decision = out.get("decision", "skip")
-    if decision not in ("qualify", "borderline", "skip", "parked"):
-        decision = "skip"
-    evidence = []
-    for group in ("fit", "need"):
-        for name, sig in (out.get(group) or {}).items():
-            if sig.get("points"):
-                evidence.append({"signal": f"{group}:{name} (+{sig['points']})", "quote": sig.get("quote", ""),
+    """Recompute totals and the decision in code (the model's own arithmetic/labels are not trusted)
+    and map the result onto the fields the DB/dashboard use."""
+    evidence, totals = [], {"fit": 0, "need": 0}
+    for group, caps in _CAPS.items():
+        for name, cap in caps.items():
+            sig = (out.get(group) or {}).get(name) or {}
+            pts = _points(sig, cap)
+            totals[group] += pts
+            if pts:
+                evidence.append({"signal": f"{group}:{name} (+{pts})", "quote": sig.get("quote", ""),
                                  "source": sig.get("source", "")})
-    reasons = [out.get("decision_reason", "")]
-    failed = [f"Gate failed - {k}: {g.get('evidence', '')}" for k, g in (out.get("gates") or {}).items() if not g.get("pass")]
-    if out.get("parked"):
+    total = totals["fit"] + totals["need"]
+    failed = [f"Gate failed - {k}: {g.get('evidence', '')}" for k, g in (out.get("gates") or {}).items()
+              if not g.get("pass")]
+    if out.get("decision") == "no_data":
+        decision = "no_data"
+    elif failed:
+        decision = "skip"
+    elif out.get("parked") or out.get("decision") == "parked":
+        decision = "parked"
         failed.append(f"Parked: {out.get('parked_reason', '')}")
-    return {"icp_fit": decision in ("qualify", "borderline"), "decision": decision,
-            "score": out.get("total"), "fit_total": out.get("fit_total"), "need_total": out.get("need_total"),
-            "reasons": [r for r in reasons + failed if r], "evidence": evidence, "raw": out}
+    else:
+        decision = "qualify" if total >= 65 else "borderline" if total >= 45 else "skip"
+    return {"icp_fit": decision in ("qualify", "borderline"), "decision": decision, "score": total,
+            "fit_total": totals["fit"], "need_total": totals["need"],
+            "reasons": [r for r in [out.get("decision_reason", "")] + failed if r],
+            "evidence": evidence, "raw": out}
+
+
+def no_data_verdict(reason: str) -> dict:
+    return {"icp_fit": False, "decision": "no_data", "score": None, "reasons": [reason], "evidence": []}
 
 
 def evaluate_icp(company: dict, scraped: dict) -> dict:
@@ -122,9 +147,25 @@ def evaluate_icp(company: dict, scraped: dict) -> dict:
                 "reasons": [f"signals: {', '.join(signals) or 'none'}"],
                 "evidence": [{"signal": s, "quote": f"{hits[s]} keyword hits", "source": "mock"} for s in signals]}
 
+    if not scraped.get("pages", {}).get("home"):  # no usable website: do not spend a model call or score nothing
+        return no_data_verdict("No usable website data (domain unknown, unverified or unreachable). Check manually.")
+
     funding = {k: company.get(k) for k in ("funding_stage", "source", "source_url")}
     company_block = (f"Name: {company['name']}\nWebsite: {company.get('domain') or 'unknown'}\n"
                      f"Funding info from news: {json.dumps(funding)}")
     prompt = (config.STAGE2_RUBRIC.replace("<<COMPANY>>", company_block)
               .replace("<<SCRAPED>>", json.dumps(scraped)[:24000]) + "\n\n" + _SCHEMA)
     return _flatten(_ask_json(prompt))
+
+
+def site_matches_company(company_name: str, sector: str | None, site_text: str) -> bool:
+    """Cheap sanity check: does this website belong to the company we are looking for?"""
+    out = _ask_json(f"""A startup called "{company_name}" (sector: {sector or 'unknown'}) recently raised funding.
+Below is the beginning of the text from a website. Is this website clearly the official site of THAT company
+(not a different company with a similar name)? If unsure, answer false.
+Return JSON: {{"match": bool, "reason": str}}
+
+WEBSITE TEXT:
+{site_text[:1500]}""")
+    log.info("domain check %s: %s (%s)", company_name, out.get("match"), str(out.get("reason", ""))[:90])
+    return bool(out.get("match"))

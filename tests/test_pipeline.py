@@ -55,3 +55,24 @@ def test_update_status():
 
 def test_normalize_collapses_variants():
     assert llm.normalize("Acme Vault, Inc.") == llm.normalize("acme vault")
+
+
+def test_poc_title_matching_uses_whole_words(monkeypatch):
+    from lead_agent import hunter
+    monkeypatch.setattr(hunter, "_fetch", lambda d: [
+        {"value": "m@x.com", "position": "Director of Marketing", "first_name": "M", "last_name": "D", "confidence": 99},
+        {"value": "c@x.com", "position": "CEO", "first_name": "C", "last_name": "E", "confidence": 80}])
+    poc = hunter.find_poc("x.com")
+    assert poc["email"] == "c@x.com" and poc["tier"] == "CEO"
+
+
+def test_poc_falls_back_to_most_senior_contact(monkeypatch):
+    from lead_agent import hunter
+    monkeypatch.setattr(hunter, "_fetch", lambda d: [
+        {"value": "a@x.com", "position": "Director of Sales", "confidence": 99},
+        {"value": "b@x.com", "position": "Chief Revenue Officer", "confidence": 70},
+        {"value": "c@x.com", "position": "Account Executive", "confidence": 95}])
+    poc = hunter.find_poc("x.com")
+    assert poc["email"] == "b@x.com" and poc["tier"] == hunter.FALLBACK_TIER
+    monkeypatch.setattr(hunter, "_fetch", lambda d: [{"value": "c@x.com", "position": "Account Executive"}])
+    assert hunter.find_poc("x.com") is None

@@ -39,6 +39,19 @@ CREATE TABLE IF NOT EXISTS daily_records (
 """
 
 
+def _compact(scraped: dict, limit: int = 20000) -> str:
+    """JSON for storage; shrink page texts (never cut the JSON string itself, which would corrupt it)."""
+    data = json.loads(json.dumps(scraped))
+    for n in (3000, 1500, 800, 400, 150):
+        out = json.dumps(data)
+        if len(out) <= limit:
+            return out
+        for k, v in (data.get("pages") or {}).items():
+            data["pages"][k] = v[:n]
+        data["third_party"] = {k: str(v)[:n] for k, v in (data.get("third_party") or {}).items()}
+    return json.dumps(data)
+
+
 @contextmanager
 def connect():
     conn = sqlite3.connect(config.DB_PATH)
@@ -85,7 +98,7 @@ def save_record(company_id: int, ev: dict, scraped: dict, poc: dict | None):
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (date.today().isoformat(), company_id, int(ev["icp_fit"]), ev.get("decision"), ev.get("score"),
              json.dumps(ev.get("reasons", [])), json.dumps(ev.get("evidence", [])),
-             json.dumps(scraped)[:20000],
+             _compact(scraped),
              poc.get("name"), poc.get("email"), poc.get("role"), poc.get("tier"), poc.get("confidence"),
              "borderline - review" if ev.get("decision") == "borderline"
              else "new" if poc.get("email") else ("no contact found" if ev["icp_fit"] else "new")),

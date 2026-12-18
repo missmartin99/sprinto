@@ -17,7 +17,8 @@ with st.sidebar:
         st.success("Done")
     only_poc = st.checkbox("Only leads with a POC email", value=False)
 
-records = db.daily_records(icp_only=True)
+show_all = st.sidebar.checkbox("Include skipped / parked / no-data", value=False)
+records = db.daily_records(icp_only=not show_all)
 if only_poc:
     records = [r for r in records if r["poc_email"]]
 if not records:
@@ -34,7 +35,7 @@ c2.metric("With POC email", sum(1 for r in rows if r["poc_email"]))
 c3.metric("Avg score", round(sum(r["score"] or 0 for r in rows) / len(rows)))
 
 df = pd.DataFrame(rows)[["name", "decision", "funding_stage", "sector", "score", "poc_name", "poc_role",
-                         "poc_email", "status"]]
+                         "poc_email", "poc_tier", "status"]]
 st.dataframe(df, use_container_width=True, hide_index=True)
 st.download_button("Download CSV", df.to_csv(index=False), f"leads_{day}.csv", "text/csv")
 
