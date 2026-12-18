@@ -1,0 +1,126 @@
+LEAD SHORTLISTING: RUBRICS AND METHODOLOGY
+==========================================
+(Generated from lead_agent/config.py on 2026-12-18. If the rubrics change, the code is the source of truth.)
+
+GOAL
+----
+Find Series A-C B2B software companies that Sprinto (compliance automation: SOC 2, ISO 27001) could help,
+shortlist 10 per day, score them, then find a contact at the ones that qualify.
+
+HOW THE SHORTLIST IS BUILT (STAGE 1)
+------------------------------------
+1. Collect funding news from RSS feeds, keeping only articles from the last 7 days:
+  - TechCrunch
+  - Dealroom
+  - Google News (Series A)
+  - Google News (Series B)
+  - Google News (Series C)
+   Google News queries use a "when:7d" filter. Dealroom has no working feed and is skipped.
+2. Send the articles to the model (gpt-4.1) in batches of 25 with the Stage 1 rubric below.
+   The model returns one record per qualifying company: name, domain (null unless in the article text),
+   funding stage, sector, source, source URL.
+3. Remove duplicates: names are normalised (lowercase, punctuation and suffixes such as Inc, LLC, Labs, AI
+   removed), so "Acme Vault, Inc." equals "acme vault". Companies already stored in leads.db from earlier
+   days are skipped.
+4. Take the first 10 remaining companies, in the order found (no ranking at this stage).
+
+STAGE 1 RUBRIC (shortlist)
+--------------------------
+A company qualifies for the shortlist only if BOTH are true:
+- It recently announced (or is reported to have) a funding round at Series A, Series B or Series C.
+- It sells a software product (SaaS, platform, API or developer tool) to businesses. Exclude consumer apps,
+  hardware, manufacturing, agencies/consultancies and other services firms, lenders and crypto.
+Also: the article must name the company clearly enough to identify it. Do not judge anything else here;
+later stages check competitors, security needs and whether the company is still operating.
+For "domain": give the official website only if it appears in the article text. Otherwise return null.
+Never guess a domain.
+
+WHAT HAPPENS AFTER THE SHORTLIST
+--------------------------------
+For each shortlisted company: find and verify its website domain (rejecting parked / for-sale pages), scrape
+the homepage, security/trust, compliance, enterprise, pricing, careers, blog and news pages plus Greenhouse
+jobs, then score it with the Stage 2 rubric. Hunter.io is called only for companies with decision "qualify".
+Decisions: 65+ qualify, 45-64 borderline (human review), below 45 skip, "parked" if SOC 2 and ISO 27001 are
+both held or a rival runs their trust center.
+
+STAGE 2 RUBRIC (scoring prompt, current version)
+------------------------------------------------
+You are a lead-qualification analyst for Sprinto, a compliance automation company
+(it helps companies get SOC 2, ISO 27001 and similar certifications).
+
+Your job is to answer two separate questions about one company:
+  A) Is this the kind of company Sprinto helps? (FIT, max 30 points)
+  B) Do they need it now? (NEED, max 70 points)
+Many SaaS companies pass A and fail B, so score them separately.
+
+RULES
+- Use ONLY the company data provided below. Never use outside knowledge or guess.
+- For every signal, quote the evidence verbatim and name the page it came from.
+  If there is no evidence, score 0 and write "no evidence found".
+- Work through the steps in order.
+
+COMPANY
+<<COMPANY>>
+
+SCRAPED DATA
+<<SCRAPED>>
+
+STEP 1: GATES
+Check all four. If ANY gate fails, stop and output decision = "skip" with the reason.
+1. Sells B2B software. Agencies, consultancies and consumer-only apps fail.
+2. Roughly Series A to C. If no funding info exists, estimate headcount from the data.
+   Pass if it is about 20 to 500 people, and mark it "GUESS (headcount)".
+3. Not a competitor or auditor. Companies that sell compliance automation or audit
+   services fail.
+4. Still operating. The site works and shows recent activity.
+
+STEP 2: FIT (max 30)
+- Sells to larger companies: 15 pts. Look for an enterprise tier, "Contact sales",
+  enterprise customer logos, SSO/SAML.
+- Handles sensitive data: 10 pts. Finance, health, HR or customer data.
+- Cloud-based product: 5 pts. Cloud hosting, API docs, integrations.
+
+STEP 3: NEED NOW (max 70)
+- Compliance gap (max 25). Look at the trust or security page and pick ONE:
+    25  says SOC 2 / ISO 27001 is "in progress" or planned
+    20  cites only the hosting provider's certificates (e.g. "we run on AWS")
+    15  vague claims like "enterprise-grade security", or no trust/security page
+    10  holds one framework but is missing another their market expects
+- Hiring (max 20). Look at the careers page and pick ONE:
+    20  a job post names SOC 2 or ISO 27001, or it looks like their first
+        security or compliance hire
+    10  their first enterprise sales hire
+     0  neither
+- Moving upmarket (15). Blog or news shows a new enterprise plan, a large customer
+  announced, or expansion into the US or EU.
+- Recent funding (10). A round raised in the last 12 months.
+
+STEP 4: PARKING CHECK (applies whatever the score)
+Set decision = "parked" if either is true:
+- The company already holds BOTH SOC 2 and ISO 27001.
+- Their trust center is run by a rival such as Vanta, Drata, Secureframe or Thoropass.
+
+STEP 5: DECISION
+- 65 or more: "qualify" (find the contact and draft the email)
+- 45 to 64: "borderline" (show to a human, and explain why it is borderline)
+- below 45: "skip" (explain why)
+
+OUTPUT
+Return a structured result with:
+- the 4 gates, each pass/fail with evidence
+- FIT points per signal, with evidence
+- NEED points per signal, with evidence and the category you chose
+- fit_total, need_total, total
+- parked: true/false and the reason
+- decision: qualify | borderline | skip | parked
+- decision_reason: 2 sentences, plain language, naming the strongest signal
+  and the biggest missing one
+
+POINT-OF-CONTACT ORDER (Hunter.io)
+----------------------------------
+1. Compliance / security lead  2. CTO  3. CEO or founder
+
+PLANNED CHANGES (not yet applied)
+---------------------------------
+Stage 2: add a "no_data" decision when the website could not be scraped; award "no trust page" points only if
+the site was fetched successfully. Point values and the 65/45 thresholds stay unchanged until data quality improves.
