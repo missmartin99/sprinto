@@ -1,5 +1,9 @@
 """Shared look for the dashboard and its pages."""
+import html
+
 import streamlit as st
+
+from lead_agent import config, db
 
 CSS = """
 <style>
@@ -48,8 +52,84 @@ h1, h2, h3 {letter-spacing: -0.01em;}
 .bar-row {display:flex; align-items:center; gap:10px; font-size:0.85rem; margin:5px 0;}
 .bar-row .t {flex:1; background:#eef0f3; border-radius:4px; height:10px;} .bar-row .f {background:#257de0; height:10px; border-radius:0 4px 4px 0;}
 .bar-row.alert .f {background:#d1432f;}
+/* ---- app shell ---- */
+html, body, [class*="css"], .stApp {font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;}
+[data-testid="stToolbar"], [data-testid="stDecoration"], #MainMenu, footer, [data-testid="stStatusWidget"] {display:none !important; visibility:hidden;}
+header[data-testid="stHeader"] {background:transparent; height:0;}
+.block-container {padding-top: 1.6rem !important; padding-bottom: 3rem; max-width: 1240px;}
+[data-testid="stSidebar"] {border-right:1px solid #e6e8ec;}
+[data-testid="stSidebar"] > div:first-child {padding-top: 0.6rem;}
+.brand {display:flex; align-items:center; gap:10px; padding:6px 4px 18px;}
+.brand .logo {width:34px; height:34px; border-radius:9px; background:#257de0; color:#fff; display:flex; align-items:center; justify-content:center; font-size:1.1rem;}
+.brand .bn {font-weight:700; font-size:1rem; color:#191919; line-height:1.1;} .brand .bs {font-size:0.72rem; color:#777;}
+[data-testid="stPageLink"] a {border-radius:8px; padding:7px 10px; font-weight:500;}
+[data-testid="stPageLink"] a:hover {background:#f0f3f7;}
+[data-testid="stPageLink"] a[aria-current="page"] {background:#e9f1fc; color:#1a5fb4; font-weight:650;}
+.modepill {display:inline-block; font-size:0.74rem; padding:5px 10px; border-radius:8px; line-height:1.35;}
+.modepill.test {background:#e3f4e6; color:#0a6b17;} .modepill.sim {background:#eef0f3; color:#555;}
+.page-title {font-size:1.75rem; font-weight:700; letter-spacing:-0.02em; color:#191919; line-height:1.15; margin:0;}
+.page-sub {color:#666; font-size:0.92rem; margin-top:4px;}
+.rule {height:1px; background:#e6e8ec; margin:6px 0 18px;}
+
+/* ---- action tiles ---- */
+.act {background:#fff; border:1px solid #e6e8ec; border-radius:12px; padding:14px 18px 12px; border-left:4px solid #d5d9df; min-height:96px;}
+.act.hot {border-left-color:#257de0;} .act.warm {border-left-color:#f47230;} .act.done {border-left-color:#2e9e4f;}
+.act .v {font-size:1.9rem; font-weight:700; line-height:1.05; color:#191919;}
+.act .l {font-size:0.82rem; color:#555; margin-top:3px; font-weight:500;}
+.act .h {font-size:0.74rem; color:#888; margin-top:2px;}
+
+/* ---- run summary ---- */
+.steps {display:flex; align-items:stretch; gap:0;}
+.step {flex:1; padding:2px 14px; border-right:1px solid #eceef1;} .step:last-child {border-right:none;}
+.step .v {font-size:1.5rem; font-weight:700; color:#191919; line-height:1.1;} .step .l {font-size:0.76rem; color:#666;}
+.step .p {font-size:0.7rem; color:#999;}
+.pipe {display:flex; flex-wrap:wrap; gap:6px; margin-top:12px;}
+.pill {font-size:0.76rem; padding:3px 10px; border-radius:999px; background:#eef0f3; color:#555;}
+.pill b {color:#191919;} .pill.on {background:#e9f1fc; color:#1a5fb4;} .pill.on b {color:#1a5fb4;}
+
+/* ---- lead cards ---- */
+.why2 {font-size:0.86rem; color:#333; line-height:1.45; margin-top:8px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;}
+.rank {display:inline-block; min-width:22px; height:22px; line-height:22px; text-align:center; border-radius:6px; background:#f0f3f7; color:#555; font-size:0.74rem; font-weight:700; margin-right:8px;}
+.dstate {display:inline-block; font-size:0.78rem; font-weight:600; padding:4px 10px; border-radius:8px; background:#eef0f3; color:#444;}
+.dstate.pending {background:#fdf0d5; color:#8a5a00;} .dstate.ok {background:#e3f4e6; color:#0a6b17;} .dstate.err {background:#fde4e4; color:#9a1c1c;}
+.empty {text-align:center; padding:44px 20px; color:#666; background:#fff; border:1px dashed #d5d9df; border-radius:12px;}
+.empty .big {font-size:2rem;} .empty .t {font-weight:650; color:#191919; margin-top:6px;}
+.foot {color:#999; font-size:0.74rem; text-align:center; margin-top:36px;}
+div[data-testid="stVerticalBlockBorderWrapper"] {border-radius:12px; background:#fff;}
+.stButton > button {border-radius:8px; font-weight:600;}
 </style>
 """
 
 def apply_css():
     st.markdown(CSS, unsafe_allow_html=True)
+
+
+def pending_count() -> int:
+    with db.connect() as c:
+        return c.execute("SELECT COUNT(*) FROM drafts WHERE status='pending'").fetchone()[0]
+
+
+def shell():
+    """Sidebar shared by every page: brand, navigation, send-mode notice."""
+    apply_css()
+    with st.sidebar:
+        st.markdown('<div class="brand"><div class="logo">◎</div><div><div class="bn">Lead Agent</div>'
+                    '<div class="bs">Sprinto · Series A–C B2B SaaS</div></div></div>', unsafe_allow_html=True)
+        n = pending_count()
+        st.page_link("dashboard.py", label="Leads", icon=":material/target:")
+        st.page_link("pages/1_Review_drafts.py", label="Review drafts" + (f" · {n}" if n else ""), icon=":material/mark_email_unread:")
+        st.page_link("pages/3_Conversations.py", label="Conversations", icon=":material/forum:")
+        st.page_link("pages/2_Feedback_loop.py", label="Feedback loop", icon=":material/monitoring:")
+        st.write("")
+        if config.EMAIL_MODE == "evaluate":
+            st.markdown(f'<span class="modepill test">● Evaluation mode<br>Approved emails go only to {html.escape(config.EVAL_INBOX_EMAIL or "(not set)")}.</span>', unsafe_allow_html=True)
+        elif config.EMAIL_MODE == "test":
+            st.markdown('<span class="modepill test">● Test mode<br>Approved emails go to your own inbox only.</span>', unsafe_allow_html=True)
+        else:
+            st.markdown('<span class="modepill sim">● Simulation mode<br>Approved emails are saved as files, not sent.</span>', unsafe_allow_html=True)
+        st.caption("Nothing is sent without your approval, and never to a prospect.")
+
+
+def header(title: str, sub: str = ""):
+    st.markdown(f'<div class="page-title">{html.escape(title)}</div>' + (f'<div class="page-sub">{html.escape(sub)}</div>' if sub else ""),
+                unsafe_allow_html=True)

@@ -169,6 +169,22 @@ Feedback loop (lead_agent/feedback.py)
 Act (draft) -> Signal (approve/edit/reject) -> Capture (before/after + situation) -> Store (corrections table, embedded)
 -> Retrieve (top 5, same contact segment, hybrid BM25 + embeddings, recency half-life 60 days, score floor 0.45; below floor = pass nothing)
 -> Apply (shown to the drafter as evidence, not rules).
-Measure: disagreement 0-100 (approved untouched 0, edited = share of text changed, rejected 100), per week and segment,
+Measure: disagreement 0-100 = 50% quantity (share of words changed) + 50% magnitude (embedding distance, 0.25 = 100);
+approved untouched 0, rejected 100. Plotted per review with a rolling average and logged drafter changes; also per week and segment,
 shown only once n >= 5, flagged above 40. Fewer edits does not mean better emails: keep sampling.
 The retrieval floor is provisional (calibrated on a handful of cases) and should be re-tuned with real corrections.
+
+
+=====================================================================
+AFTER "SEND": REPLIES, MEETING, FOLLOW-UPS (Session 4)
+=====================================================================
+State object per sent email: reply_status (no_reply, interested, not_interested, counter_proposed, opted_out,
+out_of_office), calendar_checked, times_proposed, reply_round, meeting_status, crm_logged, followups_sent.
+The model reads a reply and requests one tool; code (LangGraph, lead_agent/agent.py) decides what runs.
+Follow-up rules (fixed): follow-ups after 3 then 5 business days, then close; max 60 words, same thread, a new verified
+fact, no "just bumping". Any reply, bounce or opt-out stops them; opt-out blocks permanently. Silent after proposed
+times: one nudge after 2 business days, then hand off. Max 2 counter-proposal rounds.
+Retry table: check_calendar 3 tries then escalate; book_meeting 3 then abort; update_crm 3 then escalate;
+send_email never auto-retried (a timeout may have delivered). Meeting is booked before the confirmation is written.
+Stand-ins in this version: replies are pasted in, the calendar is local (.ics files), and a demo clock skips days.
+Every email needs approval and goes only to the test inbox.

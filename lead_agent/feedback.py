@@ -18,6 +18,8 @@ log = logging.getLogger(__name__)
 
 WHY_TAGS = ["too generic", "too pushy", "wrong angle / hook", "factual error", "wrong person",
             "already a customer", "tone", "too long", "other"]
+STYLE_TAGS = {"too generic", "too pushy", "tone", "too long"}     # about the writing: applies to every contact
+TARGETING_TAGS = {"wrong person", "already a customer"}           # about who we picked: nothing to teach the writer
 
 
 # ---------------------------------------------------------------- segments and context
@@ -46,16 +48,33 @@ def _words(text: str) -> list[str]:
     return re.findall(r"\S+", text or "")
 
 
-def disagreement(before_subject: str, before_body: str, status: str, after_subject: str | None = None,
-                 after_body: str | None = None) -> float:
-    """0 = approved untouched, share of text changed (0-100) if edited, 100 if rejected."""
+def _content(subject: str, body: str) -> str:
+    """Subject and body without the fixed opt-out line and sign-off, which nobody is judging."""
+    return f"{subject or ''}\n{(body or '').split(chr(10) + 'If this isn' + chr(39) + 't relevant')[0]}".strip()
+
+
+def measure(before_subject: str, before_body: str, status: str, after_subject: str | None = None,
+            after_body: str | None = None) -> tuple[float, float, float | None]:
+    """(score, quantity, magnitude), each 0-100. Quantity: share of words changed. Magnitude: how far the meaning
+    moved (embedding distance). Approved untouched is 0, rejected is 100. Magnitude is None if it could not be
+    measured, and the score is then quantity alone."""
     if status == "approved":
-        return 0.0
+        return 0.0, 0.0, 0.0
     if status == "rejected":
-        return 100.0
-    a = _words(f"{before_subject} {before_body}")
-    b = _words(f"{after_subject or before_subject} {after_body or before_body}")
-    return round((1 - difflib.SequenceMatcher(None, a, b).ratio()) * 100, 1)
+        return 100.0, 100.0, 100.0
+    before = _content(before_subject, before_body)
+    after = _content(after_subject or before_subject, after_body or before_body)
+    quantity = round((1 - difflib.SequenceMatcher(None, _words(before), _words(after), autojunk=False).ratio()) * 100, 1)
+    if before == after:
+        return 0.0, 0.0, 0.0
+    try:
+        va, vb = _embed([before, after])
+    except Exception as e:
+        log.warning("could not measure magnitude, using quantity only: %s", e)
+        return quantity, quantity, None
+    magnitude = round(min(max(1 - _cos(va, vb), 0.0) / config.MAGNITUDE_SPAN, 1.0) * 100, 1)
+    score = config.SCORE_WEIGHT_QUANTITY * quantity + config.SCORE_WEIGHT_MAGNITUDE * magnitude
+    return round(score, 1), quantity, magnitude
 
 
 def _sentences(text: str) -> list[str]:
@@ -119,14 +138,14 @@ def record_review(draft_id: int, status: str, final_subject: str | None = None, 
         status = "approved"            # nothing actually changed
     if status in ("edited", "rejected") and not (why_tags or why_note.strip()):
         raise ValueError("a reason is required for an edit or a rejection (it is what makes the correction usable)")
-    score = disagreement(d["subject"], d["body"], status, fs, fb)
+    score, quantity, magnitude = measure(d["subject"], d["body"], status, fs, fb)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     ctx = json.loads(d["context"] or "{}")
     corr_id = None
     with db.connect() as c:
         c.execute("""UPDATE drafts SET status=?, final_subject=?, final_body=?, why_tags=?, why_note=?, reviewed_at=?,
-                     disagreement=? WHERE id=?""",
-                  (status, fs, fb, json.dumps(why_tags or []), why_note.strip(), now, score, draft_id))
+                     disagreement=?, quantity=?, magnitude=? WHERE id=?""",
+                  (status, fs, fb, json.dumps(why_tags or []), why_note.strip(), now, score, quantity, magnitude, draft_id))
         if status in ("edited", "rejected"):
             sit = situation_text(ctx)
             try:
@@ -143,7 +162,7 @@ def record_review(draft_id: int, status: str, final_subject: str | None = None, 
                                 fs if status == "edited" else None, fb if status == "edited" else None,
                                 json.dumps(parts), json.dumps(why_tags or []), why_note.strip(), emb))
             corr_id = cur.lastrowid
-    return {"status": status, "disagreement": score, "correction_id": corr_id}
+    return {"status": status, "disagreement": score, "quantity": quantity, "magnitude": magnitude, "correction_id": corr_id}
 
 
 # ---------------------------------------------------------------- RETRIEVE
@@ -172,6 +191,7 @@ def retrieve(ctx: dict, k: int | None = None, floor: float | None = None, now: d
     k, floor = k or config.RETRIEVE_K, config.RETRIEVE_FLOOR if floor is None else floor
     with db.connect() as c:
         rows = [dict(r) for r in c.execute("SELECT * FROM corrections WHERE segment=?", (ctx.get("segment"),))]
+    rows = [r for r in rows if not _targeting_only(r)]
     if not rows:
         return []
     query = situation_text(ctx)
@@ -197,6 +217,31 @@ def retrieve(ctx: dict, k: int | None = None, floor: float | None = None, now: d
     return sorted([r for r in scored if r["score"] >= floor], key=lambda r: -r["score"])[:k]
 
 
+def _tags(row: dict) -> set[str]:
+    return set(json.loads(row["why_tags"] or "[]"))
+
+
+def _targeting_only(row: dict) -> bool:
+    tags = _tags(row)
+    return bool(tags) and tags <= TARGETING_TAGS
+
+
+def lesson(row: dict) -> str:
+    return row["why_note"] or ", ".join(sorted(_tags(row)))
+
+
+def style_notes(limit: int = 5) -> list[dict]:
+    """The newest distinct writing-style corrections from any segment."""
+    with db.connect() as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM corrections ORDER BY id DESC")]
+    out, seen = [], set()
+    for r in rows:
+        if _tags(r) & STYLE_TAGS and lesson(r).lower() not in seen:
+            seen.add(lesson(r).lower())
+            out.append(r)
+    return out[:limit]
+
+
 # ---------------------------------------------------------------- MEASURE
 def weekly_scores() -> list[dict]:
     """Per week and segment: reviewed outputs, edit rate, rejection rate, average disagreement (0-100, lower is better).
@@ -212,6 +257,49 @@ def weekly_scores() -> list[dict]:
         r["flag"] = r["shown"] and r["avg_d"] > config.DISAGREEMENT_FLAG
         out.append(r)
     return out
+
+
+def history() -> list[dict]:
+    """Every reviewed draft in time order, with the rolling average that shows the trend."""
+    with db.connect() as c:
+        rows = [dict(r) for r in c.execute("""SELECT d.id, d.reviewed_at, d.status, d.segment, d.disagreement, d.quantity,
+                d.magnitude, d.round, co.name AS company FROM drafts d JOIN daily_records r ON r.id=d.record_id
+                JOIN companies co ON co.id=r.company_id WHERE d.status != 'pending' ORDER BY d.reviewed_at, d.id""")]
+    for i, r in enumerate(rows):
+        window = rows[max(0, i + 1 - config.TREND_WINDOW): i + 1]
+        r["n"] = i + 1
+        r["trend"] = round(sum(x["disagreement"] for x in window) / len(window), 1)
+    return rows
+
+
+def by_round() -> list[dict]:
+    """Average disagreement per practice round (round 0 = emails reviewed before the first round)."""
+    out = {}
+    for r in history():
+        out.setdefault(r["round"], []).append(r)
+    return [{"round": n, "name": f"Round {n}" if n else "Start", "n": len(rows),
+             "average": round(sum(x["disagreement"] for x in rows) / len(rows), 1),
+             "untouched": sum(x["status"] == "approved" for x in rows)} for n, rows in sorted(out.items())]
+
+
+def log_change(note: str, when: str | None = None) -> None:
+    """Record what was changed in the drafter, so the graph can show its effect."""
+    if not note.strip():
+        raise ValueError("describe the change")
+    when = when or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with db.connect() as c:
+        c.execute("INSERT INTO loop_changes (changed_at, note) VALUES (?,?)", (when, note.strip()))
+
+
+def changes() -> list[dict]:
+    """Logged changes, each numbered and placed after the reviews that came before it."""
+    with db.connect() as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM loop_changes ORDER BY changed_at, id")]
+        times = [r[0] for r in c.execute("SELECT reviewed_at FROM drafts WHERE status != 'pending'")]
+    for i, r in enumerate(rows, 1):
+        r["label"] = f"C{i}"
+        r["after_n"] = sum(t <= r["changed_at"] for t in times)
+    return rows
 
 
 def overall() -> dict:

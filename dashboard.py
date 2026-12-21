@@ -16,9 +16,9 @@ st.set_page_config(page_title="Lead Discovery", page_icon="◎", layout="wide")
 db.init()
 
 # Palette: validated default categorical slots 1-2 (blue, orange) + neutral inks. Status badges carry icon + label.
-from ui import CSS  # noqa: E402
+import ui  # noqa: E402
 
-st.markdown(CSS, unsafe_allow_html=True)
+ui.shell()
 
 BADGES = {"qualify": "✓ Qualified", "borderline": "◐ Needs review", "skip": "– Skipped",
           "parked": "– Parked", "no_data": "⚠ No data"}
@@ -88,88 +88,135 @@ def load(r: dict) -> dict:
     return r
 
 
-# ---------------------------------------------------------------- sidebar
-with st.sidebar:
-    st.markdown("### ◎ Lead Discovery")
-    st.caption("Series A–C B2B SaaS · Sprinto ICP")
-    if st.button("▶ Run workflow now", use_container_width=True, type="primary"):
+# ---------------------------------------------------------------- data
+all_rows = [load(r) for r in db.daily_records(icp_only=False)]
+if not all_rows:
+    ui.header("Leads", "Companies that match your ideal customer profile, with a contact and a draft email.")
+    st.markdown('<div class="empty"><div class="big">◎</div><div class="t">No runs yet</div>'
+                'Run the workflow to find this week\'s funded companies and score them.</div>', unsafe_allow_html=True)
+    if st.button("▶ Run workflow now", type="primary"):
         with st.spinner("Running the pipeline (about 3 minutes)…"):
             pipeline.run_daily()
         st.rerun()
-    if st.button("✉ Draft emails for qualified leads", use_container_width=True):
-        with st.spinner("Drafting (each lead takes a few seconds)…"):
-            made = emailer.draft_all()
-        st.toast(f"{len(made)} draft(s) ready. Open **Review drafts** in the sidebar menu.")
-    st.caption(f"Email mode: **{config.EMAIL_MODE}**. Nothing is sent without your approval, and never to a prospect.")
-    st.divider()
-    only_contact = st.toggle("Only leads with a contact email", value=False)
-    query = st.text_input("Search company", placeholder="e.g. Fullcast")
-
-all_rows = [load(r) for r in db.daily_records(icp_only=False)]
-if not all_rows:
-    st.title("Lead Discovery")
-    st.info("No runs yet. Click **Run workflow now** in the sidebar, or run `python main.py run`.")
     st.stop()
+
+with db.connect() as _c:
+    draft_state = {}
+    for _r in _c.execute("SELECT record_id, status, send_status FROM drafts WHERE status!='rejected' AND practice=0 ORDER BY id"):
+        draft_state[_r["record_id"]] = (_r["status"], _r["send_status"])
+    pending_drafts = _c.execute("SELECT COUNT(*) FROM drafts WHERE status='pending'").fetchone()[0]
 
 dates = sorted({r["run_date"] for r in all_rows}, reverse=True)
 stages = sorted({r["funding_stage"] for r in all_rows if r["funding_stage"]})
-with st.sidebar:
-    stage_filter = st.multiselect("Funding stage", stages, default=stages)
 
-head_l, head_r = st.columns([4, 1.4])
-head_l.title("Today's leads")
-day = head_r.selectbox("Run date", dates, label_visibility="collapsed")
-rows = [r for r in all_rows if r["run_date"] == day]
-rows = [r for r in rows if (r["funding_stage"] in stage_filter or not r["funding_stage"])
-        and (not query or query.lower() in r["name"].lower())]
-rows.sort(key=lambda r: (r["score"] is None, -(r["score"] or 0)))
+# ---------------------------------------------------------------- header
+hl, hm, hr = st.columns([5, 1.7, 1.7], vertical_alignment="center")
+with hl:
+    ui.header("Leads", "Funded B2B SaaS companies that look like Sprinto customers, ranked by who to contact first.")
+day = hm.selectbox("Run date", dates, label_visibility="collapsed", format_func=lambda x: f"Run: {x}")
+if hr.button("▶ Run workflow", type="primary", width="stretch"):
+    with st.spinner("Running the pipeline (about 3 minutes)…"):
+        pipeline.run_daily()
+    st.rerun()
+st.markdown('<div class="rule"></div>', unsafe_allow_html=True)
 
-qualified = [r for r in rows if r["decision"] == "qualify"]
-review = [r for r in rows if r["decision"] == "borderline"]
-rest = [r for r in rows if r["decision"] not in ("qualify", "borderline")]
+day_rows = [r for r in all_rows if r["run_date"] == day]
+day_rows.sort(key=lambda r: (r["score"] is None, -(r["score"] or 0)))
+qualified = [r for r in day_rows if r["decision"] == "qualify"]
+review = [r for r in day_rows if r["decision"] == "borderline"]
+rest = [r for r in day_rows if r["decision"] not in ("qualify", "borderline")]
 ready = [r for r in qualified if r["poc_email"]]
-st.markdown(f'<div class="muted">Run of {e(day)} · {len(rows)} companies shortlisted and checked</div>', unsafe_allow_html=True)
+to_draft = [r for r in qualified if r["poc_name"] and r["id"] not in draft_state]
+no_email = [r for r in qualified if r["poc_name"] and not r["poc_email"]]
+
+# ---------------------------------------------------------------- today's actions
+a = st.columns(4)
+tiles = [
+    (a[0], pending_drafts, "Drafts waiting for you", "Read, edit and approve", "hot" if pending_drafts else "done"),
+    (a[1], len(to_draft), "Qualified, no draft yet", "Create the first email", "hot" if to_draft else "done"),
+    (a[2], len(review), "Borderline: your call", "Pursue or drop", "warm" if review else "done"),
+    (a[3], len(no_email), "Contact needs an email", "Verify the person, find the address", "warm" if no_email else "done"),
+]
+for col, val, label, hint, tone in tiles:
+    col.markdown(f'<div class="act {tone}"><div class="v">{val}</div><div class="l">{label}</div><div class="h">{hint}</div></div>',
+                 unsafe_allow_html=True)
+if pending_drafts:
+    a[0].page_link("pages/1_Review_drafts.py", label="Open review queue →")
+if to_draft and a[1].button(f"✉ Draft all {len(to_draft)}", key="draft_all"):
+    with st.spinner("Drafting…"):
+        made = emailer.draft_all()
+    st.toast(f"{len(made)} draft(s) ready for review.")
+    st.rerun()
 st.write("")
 
-# ---------------------------------------------------------------- KPIs
-avg = round(sum(r["score"] for r in qualified) / len(qualified)) if qualified else 0
-k = st.columns(4)
-for col, val, label in [(k[0], len(qualified), "Qualified leads"), (k[1], len(review), "Need your review"),
-                        (k[2], len(ready), "Ready to contact (qualified + email)"), (k[3], avg, "Avg score of qualified")]:
-    col.markdown(f'<div class="kpi"><div class="v">{val}</div><div class="l">{label}</div></div>', unsafe_allow_html=True)
-st.write("")
-
-# ---------------------------------------------------------------- funnel + outreach pipeline
-left, right = st.columns([3, 2])
-funnel = [("Shortlisted", len(rows)),
-          ("Usable website data", sum(r["decision"] != "no_data" for r in rows)),
+# ---------------------------------------------------------------- run summary
+funnel = [("Shortlisted", len(day_rows)),
+          ("Had usable website data", sum(r["decision"] != "no_data" for r in day_rows)),
           ("Fit Sprinto's ICP", len(qualified) + len(review)),
           ("Qualified (65+)", len(qualified)),
           ("With a contact email", len(ready))]
-top = max(funnel[0][1], 1)
-frows = "".join(f'<div class="frow" title="{n}: {c}"><div class="n">{n}</div>'
-                f'<div class="track"><div class="bar" style="width:{c / top * 100:.0f}%"></div></div>'
-                f'<div class="c">{c}</div></div>' for n, c in funnel)
-left.markdown(f'<div class="panel"><div class="card-title">How today\'s run narrowed down</div>{frows}</div>',
-              unsafe_allow_html=True)
+steps = "".join(f'<div class="step"><div class="v">{c}</div><div class="l">{n}</div></div>' for n, c in funnel)
 counts = Counter(r["status"] for r in all_rows if r["decision"] in ("qualify", "borderline"))
-prow = "".join(f'<div class="frow"><div class="n">{e(s)}</div><div class="c">{counts.get(s, 0)}</div></div>'
-               for s in config.STATUSES)
-right.markdown(f'<div class="panel"><div class="card-title">Outreach pipeline (all runs)</div>{prow}</div>',
-               unsafe_allow_html=True)
+pipe = "".join(f'<span class="pill{" on" if counts.get(s) else ""}">{e(s)} <b>{counts.get(s, 0)}</b></span>' for s in config.STATUSES)
+avg = round(sum(r["score"] for r in qualified) / len(qualified)) if qualified else 0
+st.markdown(f'<div class="panel"><div class="card-title">This run: {len(day_rows)} companies checked'
+            f'{f" · average qualified score {avg}" if qualified else ""}</div><div class="steps">{steps}</div>'
+            f'<div class="card-title" style="margin:16px 0 0">Outreach pipeline, all runs</div><div class="pipe">{pipe}</div></div>',
+            unsafe_allow_html=True)
 st.write("")
+
+# ---------------------------------------------------------------- filters
+f1, f2, f3 = st.columns([3, 3, 2], vertical_alignment="center")
+query = f1.text_input("Search", placeholder="Search company", label_visibility="collapsed")
+stage_filter = f2.multiselect("Funding stage", stages, default=stages, placeholder="Funding stage", label_visibility="collapsed")
+only_contact = f3.toggle("Has contact email", value=False)
+
+
+def visible(items):
+    items = [r for r in items if (r["funding_stage"] in stage_filter or not r["funding_stage"])
+             and (not query or query.lower() in r["name"].lower())]
+    return [r for r in items if r["poc_email"]] if only_contact else items
 
 
 # ---------------------------------------------------------------- lead cards
-def lead_card(r: dict):
+def next_action(r: dict, col):
+    """One clear thing to do for this lead, in the right-hand column."""
+    if r["decision"] != "qualify":
+        return
+    if not r["poc_name"]:
+        col.markdown('<span class="dstate">No contact found</span>', unsafe_allow_html=True)
+        return
+    st_ = draft_state.get(r["id"])
+    if not st_:
+        if col.button("✉ Draft email", key=f"dr{r['id']}", type="primary"):
+            try:
+                with st.spinner("Drafting…"):
+                    emailer.draft_email(r["id"])
+                st.rerun()
+            except ValueError as err:
+                col.warning(str(err))
+    elif st_[0] == "pending":
+        col.markdown('<span class="dstate pending">● Draft waiting for review</span>', unsafe_allow_html=True)
+        col.page_link("pages/1_Review_drafts.py", label="Review it →")
+    elif st_[1] in ("sent", "simulated"):
+        col.markdown(f'<span class="dstate ok">✓ {"Sent to your test inbox" if st_[1] == "sent" else "Approved (saved as file)"}</span>',
+                     unsafe_allow_html=True)
+    elif st_[1] == "failed":
+        col.markdown('<span class="dstate err">Send failed, see Review drafts</span>', unsafe_allow_html=True)
+    else:
+        col.markdown('<span class="dstate ok">✓ Approved</span>', unsafe_allow_html=True)
+
+
+def lead_card(r: dict, rank: int):
     with st.container(border=True):
-        c1, c2, c3 = st.columns([3.2, 2.2, 2.6])
+        c1, c2, c3 = st.columns([3.3, 2.1, 2.6])
         site = f'<a href="https://{e(r["domain"])}" target="_blank">{e(r["name"])}</a>' if r["domain"] else e(r["name"])
         reason = r["reasons_l"][0] if r["reasons_l"] else ""
         c1.markdown(
-            f'<span class="lead-name">{site}</span>&nbsp; <span class="badge b-{r["decision"]}">{BADGES.get(r["decision"], r["decision"])}</span>'
+            f'<span class="rank">{rank}</span><span class="lead-name">{site}</span>&nbsp; '
+            f'<span class="badge b-{r["decision"]}">{BADGES.get(r["decision"], r["decision"])}</span>'
             f'<div class="muted" style="margin-top:4px">{e(r["funding_stage"] or "")} · {e(r["sector"] or "")}</div>'
-            f'<div class="why">{e(reason)}</div>', unsafe_allow_html=True)
+            f'<div class="why2" title="{e(reason)}">{e(reason)}</div>', unsafe_allow_html=True)
 
         if r["score"] is not None:
             c2.markdown(
@@ -186,42 +233,28 @@ def lead_card(r: dict):
                         unsafe_allow_html=True)
 
         if r["poc_name"]:
-            weak = (r["poc_tier"] or "").startswith(("CTO", "CEO"))    # final-fallback contacts: not a compliance stakeholder
+            weak = (r["poc_tier"] or "").startswith(("CTO", "CEO", "Other"))   # fallback contacts: not a compliance stakeholder
             src = r.get("poc_source") or ""
             link = src.split(": ", 1)[1] if src.startswith("Web search: ") else ""
             c3.markdown(f'<span class="contact-name">{e(r["poc_name"])}</span><div class="muted">{e(r["poc_role"] or "")}</div>'
-                        f'<span class="chip{" warn" if weak else ""}">{e(r["poc_tier"] or "")}</span>'
-                        + (f'<span class="chip"><a href="{e(link)}" target="_blank">source</a></span>' if link else
-                           f'<span class="chip">{e(src)}</span>' if src else ""), unsafe_allow_html=True)
-            if r["poc_email"]:
-                c3.code(r["poc_email"], language=None)
-            else:
-                c3.markdown('<div class="muted">Email still needed (found via web search; verify the person first).</div>',
-                            unsafe_allow_html=True)
+                        f'<div style="margin:4px 0"><span class="chip{" warn" if weak else ""}">{e(r["poc_tier"] or "")}</span>'
+                        + (f'<span class="chip"><a href="{e(link)}" target="_blank">source</a></span>' if link else "") + '</div>'
+                        + (f'<div class="muted">{e(r["poc_email"])}</div>' if r["poc_email"] else
+                           '<div class="muted" style="color:#8a5a00">No email yet: verify the person, then add one</div>'),
+                        unsafe_allow_html=True)
         elif r["decision"] == "qualify":
-            c3.markdown('<div class="muted">No contact found. Find one manually.</div>', unsafe_allow_html=True)
-        if r["decision"] in ("qualify", "borderline"):
-            new = c3.selectbox("Status", config.STATUSES, key=f"s{r['id']}", label_visibility="collapsed",
-                               index=config.STATUSES.index(r["status"]) if r["status"] in config.STATUSES else 0)
-            if new != r["status"]:
-                db.update_status(r["id"], new)
-                st.rerun()
+            c3.markdown('<div class="muted">No contact found.</div>', unsafe_allow_html=True)
+        next_action(r, c3)
 
-        if r["decision"] == "qualify" and r["poc_name"]:
-            with db.connect() as cx:
-                dr = cx.execute("SELECT id, status FROM drafts WHERE record_id=? AND status!='rejected' ORDER BY id DESC LIMIT 1",
-                                (r["id"],)).fetchone()
-            if dr:
-                c3.caption(f"✉ Draft {dr['status']}" + (" · open Review drafts" if dr["status"] == "pending" else ""))
-            elif c3.button("✉ Draft email", key=f"dr{r['id']}"):
-                try:
-                    with st.spinner("Drafting…"):
-                        emailer.draft_email(r["id"])
+        with st.expander("Evidence, status and notes"):
+            if r["decision"] in ("qualify", "borderline"):
+                new = st.selectbox("Outreach status", config.STATUSES, key=f"s{r['id']}",
+                                   index=config.STATUSES.index(r["status"]) if r["status"] in config.STATUSES else 0)
+                if new != r["status"]:
+                    db.update_status(r["id"], new)
                     st.rerun()
-                except ValueError as err:
-                    c3.warning(str(err))
-
-        with st.expander("Evidence"):
+            if reason:
+                st.markdown(f"**Why this score.** {e(reason)}")
             if not r["evidence_l"]:
                 st.caption("No evidence recorded.")
             for ev in r["evidence_l"]:
@@ -233,26 +266,29 @@ def lead_card(r: dict):
                 st.caption(f"Funding news: {r['source_url']}")
 
 
-def show(items: list[dict], empty: str):
-    if only_contact:
-        items = [r for r in items if r["poc_email"]]
+def show(items: list[dict], empty_title: str, empty_hint: str):
+    items = visible(items)
     if not items:
-        st.caption(empty)
-    for r in items:
-        lead_card(r)
+        st.markdown(f'<div class="empty"><div class="t">{e(empty_title)}</div>{e(empty_hint)}</div>', unsafe_allow_html=True)
+    for i, r in enumerate(items, 1):
+        lead_card(r, i)
 
 
-t1, t2, t3 = st.tabs([f"Qualified ({len(qualified)})", f"Needs review ({len(review)})", f"Skipped / no data ({len(rest)})"])
+t1, t2, t3 = st.tabs([f"Qualified · {len(qualified)}", f"Needs your review · {len(review)}", f"Skipped · {len(rest)}"])
 with t1:
-    show(qualified, "No qualified leads in this run.")
+    show(qualified, "No qualified leads match", "Try clearing the filters, or run the workflow again.")
     if qualified:
         import pandas as pd
         df = pd.DataFrame([{"company": r["name"], "domain": r["domain"], "stage": r["funding_stage"], "score": r["score"],
                             "contact": r["poc_name"], "role": r["poc_role"], "email": r["poc_email"], "status": r["status"]}
                            for r in qualified])
-        st.download_button("⬇ Download qualified leads (CSV)", df.to_csv(index=False), f"qualified_{day}.csv", "text/csv")
+        st.download_button("⬇ Export qualified leads (CSV)", df.to_csv(index=False), f"qualified_{day}.csv", "text/csv")
 with t2:
-    st.caption("Close to the line. Read the reason and evidence, then decide whether to pursue.")
-    show(review, "Nothing needs review.")
+    st.caption("Close to the qualify line. Read the reason and evidence, then decide whether to pursue.")
+    show(review, "Nothing to review", "No borderline companies in this run.")
 with t3:
-    show(rest, "Nothing here.")
+    st.caption("Scored too low, outside the ICP, already compliant, or no usable website data.")
+    show(rest, "Nothing here", "No skipped companies in this run.")
+
+st.markdown('<div class="foot">Scores follow the Sprinto ICP rubric: Fit (30) + Need (70). Hover any score for the breakdown.</div>',
+            unsafe_allow_html=True)

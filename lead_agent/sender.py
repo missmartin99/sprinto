@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
-from . import config, db
+from . import config, db, hubspot
 
 log = logging.getLogger(__name__)
 TOKEN_FILE = "gmail_token.json"
@@ -28,6 +28,34 @@ def build_message(draft: dict, to_addr: str) -> EmailMessage:
     msg["Subject"] = f"[TEST for {draft['to_name']}] {draft['final_subject'] or draft['subject']}"
     msg["X-Intended-Recipient"] = intended
     msg.set_content(f"--- TEST ONLY. Intended recipient: {intended} ---\n\n{draft['final_body'] or draft['body']}")
+    if draft.get("invite"):
+        msg.add_attachment(draft["invite"].encode(), maintype="text", subtype="calendar", filename="invite.ics")
+    return msg
+
+
+def evaluator_address() -> str:
+    """The one address evaluation mode may write to. Refused if it belongs to any company we found."""
+    addr = (config.EVAL_INBOX_EMAIL or "").strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", addr):
+        raise RuntimeError("EVAL_INBOX_EMAIL is not set to a valid address")
+    with db.connect() as c:
+        prospects = {(r[0] or "").lower() for r in c.execute("SELECT poc_email FROM daily_records")}
+        domains = {(r[0] or "").lower() for r in c.execute("SELECT domain FROM companies")}
+    if addr in prospects or addr.split("@")[1] in domains:
+        raise RuntimeError("EVAL_INBOX_EMAIL belongs to a prospect company: refusing to send")
+    return addr
+
+
+def build_clean_message(draft: dict, to_addr: str) -> EmailMessage:
+    """What the evaluator sees: the email as written, with no test banner and no prospect address."""
+    msg = EmailMessage()
+    msg["To"] = to_addr
+    msg["Subject"] = draft["final_subject"] or draft["subject"]
+    msg.set_content(draft["final_body"] or draft["body"])
+    if draft.get("reply_header"):
+        msg["In-Reply-To"] = msg["References"] = draft["reply_header"]
+    if draft.get("invite"):
+        msg.add_attachment(draft["invite"].encode(), maintype="text", subtype="calendar", filename="invite.ics")
     return msg
 
 
@@ -37,7 +65,7 @@ def _gmail_service():
     from googleapiclient.discovery import build
     if not Path(TOKEN_FILE).exists():
         raise RuntimeError(f"{TOKEN_FILE} not found. Run:  python -m lead_agent.gmail_auth  (needs credentials.json)")
-    creds = Credentials.from_authorized_user_file(TOKEN_FILE, ["https://www.googleapis.com/auth/gmail.send"])
+    creds = Credentials.from_authorized_user_file(TOKEN_FILE)     # use whatever scopes were approved
     if creds.expired and creds.refresh_token:
         creds.refresh(Request())
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
@@ -52,29 +80,59 @@ def send_draft(draft_id: int, service=None) -> dict:
         d = dict(d)
     if d["status"] not in ("approved", "edited"):
         raise ValueError(f"draft {draft_id} is {d['status']}: only approved drafts are sent")
+    if d["practice"]:
+        return {"send_status": "practice", "note": "practice drafts are reviewed, never sent"}
     if d["send_status"] in ("sent", "simulated"):
         return {"send_status": d["send_status"], "note": "already sent"}
-    mode, err, sent_to = config.EMAIL_MODE, None, None
+    if db.is_blocked(d["to_email"], d["to_name"]):
+        raise ValueError(f"{d['to_name']} is blocked: nothing can be sent to them")
+    res = _deliver(d, f"draft_{draft_id}", service)
+    with db.connect() as c:
+        c.execute("UPDATE drafts SET send_status=?, send_mode=?, sent_to=?, sent_at=?, send_error=?, gmail_thread_id=? WHERE id=?",
+                  (res["send_status"], res["send_mode"], res["sent_to"], db.now().isoformat(timespec="seconds"),
+                   res["error"], res.pop("thread_id"), draft_id))
+        if res["send_status"] in ("sent", "simulated"):      # CRM: never move a lead backwards
+            c.execute("UPDATE daily_records SET status='contacted' WHERE id=? AND status IN ('new','needs email')", (d["record_id"],))
+    hubspot.sync_quietly()
+    return res
+
+
+def send_message(message: dict, service=None, reply_header: str | None = None, invite: str | None = None) -> dict:
+    """A follow-up, time proposal or confirmation, in the first email's thread. Test inbox only, like everything."""
+    with db.connect() as c:
+        d = dict(c.execute("SELECT * FROM drafts WHERE id=?", (message["draft_id"],)).fetchone())
+    res = _deliver({**d, "final_subject": message["subject"], "final_body": message["body"],
+                    "reply_header": reply_header, "invite": invite},
+                   f"message_{message['id']}", service, d["gmail_thread_id"])
+    res.pop("thread_id")
+    return res
+
+
+def _deliver(d: dict, name: str, service=None, thread_id: str | None = None) -> dict:
+    mode, err, sent_to, new_thread = config.EMAIL_MODE, None, None, None
     try:
-        if mode == "test":
-            if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", config.TEST_INBOX_EMAIL or ""):
+        if mode in ("test", "evaluate"):
+            if mode == "test" and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", config.TEST_INBOX_EMAIL or ""):
                 raise RuntimeError("TEST_INBOX_EMAIL is not set to a valid address")
-            sent_to = config.TEST_INBOX_EMAIL
-            msg = build_message(d, sent_to)
+            if mode == "evaluate":
+                sent_to = evaluator_address()
+                msg = build_clean_message(d, sent_to)
+            else:
+                sent_to = config.TEST_INBOX_EMAIL
+                msg = build_message(d, sent_to)
             raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
-            (service or _gmail_service()).users().messages().send(userId="me", body={"raw": raw}).execute()
+            body = {"raw": raw, **({"threadId": thread_id} if thread_id else {})}
+            res = (service or _gmail_service()).users().messages().send(userId="me", body=body).execute()
+            new_thread = res.get("threadId") if isinstance(res, dict) else None
             status = "sent"
         else:                                   # simulate: write the exact message that would be sent
             mode = "simulate"
             OUTBOX.mkdir(exist_ok=True)
             sent_to = config.TEST_INBOX_EMAIL or "(simulated)"
             msg = build_message(d, config.TEST_INBOX_EMAIL or "test-inbox@example.invalid")
-            (OUTBOX / f"draft_{draft_id}.eml").write_bytes(msg.as_bytes())
+            (OUTBOX / f"{name}.eml").write_bytes(msg.as_bytes())
             status = "simulated"
     except Exception as e:
         status, err = "failed", str(e)[:300]
-        log.warning("send failed for draft %s: %s", draft_id, err)
-    with db.connect() as c:
-        c.execute("UPDATE drafts SET send_status=?, send_mode=?, sent_to=?, sent_at=?, send_error=? WHERE id=?",
-                  (status, mode, sent_to, datetime.now(timezone.utc).isoformat(timespec="seconds"), err, draft_id))
-    return {"send_status": status, "send_mode": mode, "sent_to": sent_to, "error": err}
+        log.warning("send failed for %s: %s", name, err)
+    return {"send_status": status, "send_mode": mode, "sent_to": sent_to, "error": err, "thread_id": new_thread}

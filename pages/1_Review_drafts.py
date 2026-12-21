@@ -5,23 +5,16 @@ import json
 
 import streamlit as st
 
-from lead_agent import config, db, feedback, sender
-from ui import apply_css
+from lead_agent import config, db, emailer, feedback, sender
+import ui
 
 st.set_page_config(page_title="Review drafts", page_icon="✉", layout="wide")
 db.init()
-apply_css()
 e = html.escape
 
-with st.sidebar:
-    st.markdown("### ✉ Review drafts")
-    st.caption("Nothing is sent without a yes.")
-    mode = config.EMAIL_MODE
-    st.markdown(f'**Send mode:** `{mode}`' + ("  \nWrites .eml files to `outbox/`. Nothing leaves this computer." if mode != "test"
-                else f"  \nSends to your test inbox only (`{e(config.TEST_INBOX_EMAIL or 'not set')}`)."))
-    st.caption("There is no live mode: emails can never reach a prospect from here.")
-
-st.title("Review drafts")
+ui.shell()
+ui.header("Review drafts", "Read each email, fix what is off, then approve or reject. Nothing is sent without your yes.")
+st.write("")
 
 
 def rows(where: str):
@@ -50,6 +43,14 @@ n_pending = len(rows("d.status='pending'"))
 pending, done = st.tabs([f"To review ({n_pending})", "Reviewed"])
 
 with pending:
+    if st.button("↻ New practice round", help="Fresh drafts for your leads, written with your feedback so far. Never sent."):
+        try:
+            with st.spinner("Drafting a round…"):
+                n = len(emailer.practice_round())
+            st.session_state["flash"] = f"Practice round ready: {n} drafts."
+            st.rerun()
+        except ValueError as err:
+            st.warning(str(err))
     todo = rows("d.status='pending'")
     if not todo:
         st.info("No drafts waiting. Draft emails for qualified leads from the **Leads** page (sidebar button), "
@@ -59,6 +60,10 @@ with pending:
         did = d["id"]
         with st.container(border=True):
             left, right = st.columns([2, 3])
+            if d["practice"]:
+                st.markdown(f'<span class="dstate pending">Practice, round {d["round"]}: reviewed and scored, never sent</span>',
+                            unsafe_allow_html=True)
+                left, right = st.columns([2, 3])
             weak = (d["to_tier"] or "").startswith(("CTO", "CEO"))
             left.markdown(
                 f'<span class="lead-name">{e(d["company"])}</span> <span class="muted">· {e(d["funding_stage"] or "")} · score {d["score"]}</span>'
@@ -71,20 +76,28 @@ with pending:
             flags = json.loads(d["flags"] or "[]")
             if flags:
                 left.markdown("".join(f'<span class="flag">⚠ {e(f)}</span>' for f in flags), unsafe_allow_html=True)
-            n_ret = len(json.loads(d["retrieved_ids"] or "[]"))
-            left.caption(f"Used {n_ret} past correction(s) from similar situations." if n_ret else "No similar past corrections yet.")
+            ids = json.loads(d["retrieved_ids"] or "[]")
+            if ids:
+                with db.connect() as c:
+                    used = [dict(x) for x in c.execute(f"SELECT * FROM corrections WHERE id IN ({','.join('?' * len(ids))})", ids)]
+                left.caption("Written using your earlier feedback:  \n" + "  \n".join(f"• {feedback.lesson(x)}" for x in used))
+            else:
+                left.caption("No earlier feedback applied to this draft.")
 
             subj = right.text_input("Subject", d["subject"], key=f"sub{did}")
             body = right.text_area("Body", d["body"], height=290, key=f"body{did}")
             changed = (subj.strip(), body.strip()) != (d["subject"].strip(), d["body"].strip())
             why = right.multiselect("Why? (required if you edit or reject)", feedback.WHY_TAGS, key=f"why{did}")
             note = right.text_input("Note (optional, but it makes the correction much more useful)", key=f"note{did}")
-            b1, b2, _ = right.columns([2, 1, 2])
-            act = None
-            if b1.button("✓ Approve my edit and send" if changed else "✓ Approve and send", type="primary", key=f"ok{did}"):
+            b1, b2, b3 = right.columns([2, 1, 2])
+            act, redraft = None, False
+            send_word = "" if d["practice"] else " and send"
+            if b1.button(("✓ Approve my edit" if changed else "✓ Approve") + send_word, type="primary", key=f"ok{did}"):
                 act = "edited" if changed else "approved"
             if b2.button("✕ Reject", key=f"no{did}"):
                 act = "rejected"
+            if b3.button("↻ Reject and redraft", key=f"re{did}", help="Saves your reason as a correction and writes a new draft with it"):
+                act, redraft = "rejected", True
             if act:
                 try:
                     feedback.record_review(did, act, subj, body, why, note)
@@ -92,6 +105,10 @@ with pending:
                         res = sender.send_draft(did)
                         st.session_state["flash"] = (f"{d['company']}: {res['send_status']}"
                                                      + (f" ({res['error']})" if res.get("error") else ""))
+                    elif redraft:
+                        with st.spinner("Writing a new draft with your feedback…"):
+                            emailer.draft_email(d["record_id"], practice=bool(d["practice"]))
+                        st.session_state["flash"] = f"{d['company']}: new draft ready."
                     else:
                         st.session_state["flash"] = f"{d['company']}: rejected. The correction is saved."
                     st.rerun()

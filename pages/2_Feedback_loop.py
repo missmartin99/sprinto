@@ -2,17 +2,19 @@
 import html
 import json
 
+import altair as alt
+import pandas as pd
 import streamlit as st
 
 from lead_agent import config, db, emailer, feedback
-from ui import apply_css
+import ui
 
 st.set_page_config(page_title="Feedback loop", page_icon="↻", layout="wide")
 db.init()
-apply_css()
+ui.shell()
 e = html.escape
-st.title("Feedback loop")
-st.caption("Every approve, edit or reject is the reviewer's judgement. The loop keeps it and uses it on the next draft.")
+ui.header("Feedback loop", "Every approve, edit or reject is kept and used to improve the next draft.")
+st.write("")
 
 o = feedback.overall()
 k = st.columns(4)
@@ -26,6 +28,65 @@ st.markdown(f'<div class="muted">{o["pending"]} draft(s) awaiting review · {o["
             f'a score appears once a segment has at least {config.DISAGREEMENT_MIN_N} reviewed drafts in a week · '
             f'flagged above {config.DISAGREEMENT_FLAG}</div>', unsafe_allow_html=True)
 st.write("")
+
+st.subheader("Disagreement over time")
+hist = feedback.history()
+marks = feedback.changes()
+if not hist:
+    st.info("No reviewed drafts yet. The graph starts with your first review.")
+else:
+    rounds = pd.DataFrame(feedback.by_round())
+    st.markdown("**Average disagreement per round**")
+    base_r = alt.Chart(rounds).encode(x=alt.X("name:N", sort=None, title=None, axis=alt.Axis(labelAngle=0)),
+                                      y=alt.Y("average:Q", title="0-100, lower is better", scale=alt.Scale(domain=[0, 100])),
+                                      tooltip=["name", "average", "n", "untouched"])
+    st.altair_chart((base_r.mark_bar(color="#257de0", size=48, cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                     + base_r.mark_text(dy=-8, color="#191919", fontWeight="bold").encode(text="average:Q")).properties(height=260),
+                    width="stretch")
+    st.caption("Each bar is the average of that round's reviews. A practice round redrafts the same leads, so it shows "
+               "the drafter following your feedback; new leads are the stronger test.")
+    st.markdown("**Every review, in order**")
+    df = pd.DataFrame(hist)
+    df["date"] = df["reviewed_at"].str[:10]
+    x = alt.X("n:Q", title="Review number (oldest to newest)", axis=alt.Axis(tickMinStep=1, format="d"),
+              scale=alt.Scale(domain=[0.5, max(len(df), 5) + 0.5], nice=False))
+    y = alt.Y("disagreement:Q", title="Disagreement (lower is better)", scale=alt.Scale(domain=[0, 100]))
+    tip = ["n", "date", "company", "status", "disagreement", "quantity", "magnitude", "trend"]
+    base = alt.Chart(df)
+    layers = [base.mark_point(size=80, filled=True, color="#257de0", opacity=0.45).encode(x=x, y=y, tooltip=tip),
+              base.mark_line(color="#257de0", strokeWidth=2).encode(x=x, y=alt.Y("trend:Q"), tooltip=tip),
+              alt.Chart(pd.DataFrame({"f": [config.DISAGREEMENT_FLAG]})).mark_rule(strokeDash=[5, 4], color="#999").encode(y="f:Q")]
+    if marks:
+        md = pd.DataFrame([{"at": m["after_n"] + 0.5, "label": m["label"], "change": m["note"]} for m in marks])
+        layers.append(alt.Chart(md).mark_rule(color="#555").encode(x="at:Q", tooltip=["label", "change"]))
+        layers.append(alt.Chart(md).mark_text(align="left", dx=4, fontWeight="bold", color="#555").encode(
+            x="at:Q", y=alt.value(10), text="label:N", tooltip=["label", "change"]))
+    st.altair_chart(alt.layer(*layers), width="stretch")
+    st.caption(f"Dots: each review. Line: average of the last {config.TREND_WINDOW}. Dashed: flag level "
+               f"{config.DISAGREEMENT_FLAG}. Vertical lines: changes you made to the drafter.")
+
+    st.markdown("**What drives the score**")
+    parts = df.melt(id_vars=["n", "date", "company"], value_vars=["quantity", "magnitude"], var_name="measure",
+                    value_name="value").dropna()
+    st.altair_chart(alt.Chart(parts).mark_line(point=True, strokeWidth=2).encode(
+        x=x, y=alt.Y("value:Q", title="0-100", scale=alt.Scale(domain=[0, 100])),
+        color=alt.Color("measure:N", title=None, scale=alt.Scale(domain=["quantity", "magnitude"], range=["#257de0", "#f47230"]),
+                        legend=alt.Legend(orient="top")),
+        tooltip=["n", "date", "company", "measure", "value"]).properties(height=260), width="stretch")
+    st.caption(f"Score = {config.SCORE_WEIGHT_QUANTITY:.0%} quantity (share of words changed) + "
+               f"{config.SCORE_WEIGHT_MAGNITUDE:.0%} magnitude (how far the meaning moved). Approved = 0, rejected = 100.")
+    with st.expander("Data table"):
+        st.dataframe(df[tip], hide_index=True, width="stretch")
+    st.download_button("Export review history (CSV)", df[tip].to_csv(index=False), "disagreement_history.csv", "text/csv")
+
+st.markdown("**Changes to the drafter**")
+for m in marks:
+    st.markdown(f"**{m['label']}** · {m['changed_at'][:10]} · after review {m['after_n']}: {e(m['note'])}")
+with st.form("change", clear_on_submit=True):
+    note = st.text_input("Log a change you just made", placeholder="e.g. Banned the phrase 'move upmarket'")
+    if st.form_submit_button("Add to graph") and note.strip():
+        feedback.log_change(note)
+        st.rerun()
 
 st.subheader("Disagreement by week and contact segment")
 ws = feedback.weekly_scores()
@@ -43,7 +104,7 @@ for r in ws:
                  f'<div class="muted">{r["n"]} of {config.DISAGREEMENT_MIN_N} reviewed: too few to show a score</div></div>')
 if bars:
     st.markdown(f'<div class="panel">{bars}</div>', unsafe_allow_html=True)
-st.caption("Scoring: approved untouched = 0, edited = share of the text changed, rejected = 100. A falling score is encouraging, "
+st.caption("A falling score is encouraging, "
            "but it is not a licence to remove the reviewer: tired reviewers approve more, and rare high-stakes cases can get "
            "worse unnoticed. Keep reviewing a sample.")
 

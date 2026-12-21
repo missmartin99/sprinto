@@ -1,6 +1,9 @@
 """CLI + TRIGGER.
   python main.py run        run the workflow once now
   python main.py draft      draft emails for qualified leads (they wait for human review)
+  python main.py followups  apply the follow-up rules now (follow-ups wait for your approval)
+  python main.py inbox      watch for replies every 30 seconds (answers wait for your approval)
+  python main.py crm        copy lead outcomes to HubSpot now
   python main.py schedule   stay running; fires every weekday at 8 AM (TIMEZONE in .env)
 (or just use cron:  0 8 * * 1-5  cd /path/to/lead-agent && python main.py run)
 """
@@ -27,10 +30,35 @@ def main():
         from lead_agent import emailer
         ids = emailer.draft_all()
         print(f"{len(ids)} draft(s) created. Review them in the dashboard (Review drafts page). Nothing is sent until approved.")
+    elif cmd == "followups":
+        from lead_agent import agent, db
+        db.init()
+        print("\n".join(agent.tick()) or "Nothing is due.")
+    elif cmd == "inbox":
+        import time
+        from lead_agent import db, inbox
+        db.init()
+        print("Watching for replies. Ctrl+C to stop.")
+        while True:
+            try:
+                for line in inbox.sync():
+                    print(line)
+            except Exception as e:
+                logging.warning("inbox check failed: %s", e)
+            time.sleep(30)
+    elif cmd == "crm":
+        from lead_agent import config, db, hubspot
+        db.init()
+        if not config.HUBSPOT_TOKEN:
+            print("HUBSPOT_TOKEN is not set in .env")
+        else:
+            print("\n".join(hubspot.sync()) or "HubSpot is already up to date.")
     elif cmd == "schedule":
         from apscheduler.schedulers.blocking import BlockingScheduler
         sched = BlockingScheduler(timezone=config.TIMEZONE)
         sched.add_job(lambda: show(pipeline.run_daily()), "cron", day_of_week="mon-fri", hour=8, minute=0)
+        from lead_agent import agent
+        sched.add_job(lambda: print("\n".join(agent.tick())), "cron", day_of_week="mon-fri", hour=9, minute=0)
         print(f"Scheduler running: weekdays 08:00 {config.TIMEZONE}. Ctrl+C to stop.")
         sched.start()
     else:

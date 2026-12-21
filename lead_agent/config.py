@@ -17,12 +17,19 @@ HUNTER_LIMIT = 10             # max emails per Hunter call (free plan cap is 10)
 # ---- email drafting / human gate / feedback loop (Session 3) ----
 EMAIL_MODE = os.getenv("EMAIL_MODE", "simulate")        # simulate = write .eml files | test = Gmail API to the test inbox.
 TEST_INBOX_EMAIL = os.getenv("TEST_INBOX_EMAIL", "")    # Live sending to prospects is deliberately not implemented.
+EVAL_INBOX_EMAIL = os.getenv("EVAL_INBOX_EMAIL", "")    # EMAIL_MODE=evaluate: your evaluator's bot. Never a prospect.
+CALENDAR_MODE = os.getenv("CALENDAR_MODE", "local")     # local = .ics file only | google = your Google Calendar
+HUBSPOT_TOKEN = os.getenv("HUBSPOT_TOKEN", "")            # service key; empty = no outside CRM
 SENDER_NAME = os.getenv("SENDER_NAME", "")              # signs the draft locally; never sent to the model
 EMBED_MODEL = os.getenv("EMBED_MODEL", "text-embedding-3-small")
 RETRIEVE_K = 5                  # corrections shown to the drafting model
 EMBED_BASELINE = 0.55           # cosine of unrelated texts is ~0.5 with text-embedding-3-small; rescale (cos-baseline)/(1-baseline)
 RETRIEVE_FLOOR = 0.45           # below this combined score nothing is passed (no padding with weak matches)
 RECENCY_HALF_LIFE_DAYS = 60     # lessons go stale: recent corrections count more
+SCORE_WEIGHT_QUANTITY = 0.5     # disagreement = quantity (share of words changed) x this ...
+SCORE_WEIGHT_MAGNITUDE = 0.5    # ... + magnitude (how far the meaning moved) x this. The two should add to 1.
+MAGNITUDE_SPAN = 0.25           # embedding distance counted as 100. Calibrated: typo 0, new ask 26, new hook 47
+TREND_WINDOW = 5                # reviews averaged for the trend line
 DISAGREEMENT_FLAG = 40          # flag a segment/week whose average disagreement (0-100, lower is better) exceeds this
 DISAGREEMENT_MIN_N = 5          # show a score only once a segment/week has at least this many reviewed drafts
 MAX_EMAIL_WORDS = 120

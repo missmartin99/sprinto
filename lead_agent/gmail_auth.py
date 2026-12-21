@@ -8,7 +8,10 @@ credentials.json and gmail_token.json are gitignored. Never commit them.
 """
 from google_auth_oauthlib.flow import InstalledAppFlow
 
-SCOPES = ["https://www.googleapis.com/auth/gmail.send"]
+SCOPES = ["https://www.googleapis.com/auth/gmail.send",
+          "https://www.googleapis.com/auth/gmail.readonly",
+          "https://www.googleapis.com/auth/calendar.events",       # create the meeting
+          "https://www.googleapis.com/auth/calendar.freebusy"]     # check you are free      # readonly: to read replies to our own threads
 
 if __name__ == "__main__":
     flow = InstalledAppFlow.from_client_secrets_file("credentials.json", SCOPES)

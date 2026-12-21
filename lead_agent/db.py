@@ -2,7 +2,7 @@
 import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from . import config
 
@@ -67,6 +67,37 @@ CREATE TABLE IF NOT EXISTS corrections (
     why_tags TEXT, why_note TEXT,
     embedding TEXT                 -- JSON list of floats
 );
+CREATE TABLE IF NOT EXISTS loop_changes (     -- what was changed in the drafter, drawn on the disagreement graph
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    changed_at TEXT NOT NULL,
+    note TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS threads (          -- the state object: one per sent first email
+    draft_id INTEGER PRIMARY KEY REFERENCES drafts(id),
+    reply_status TEXT NOT NULL DEFAULT 'no_reply',  -- no_reply|interested|not_interested|counter_proposed|opted_out|out_of_office
+    calendar_checked INTEGER NOT NULL DEFAULT 0,
+    times_proposed TEXT NOT NULL DEFAULT '[]',
+    reply_round INTEGER NOT NULL DEFAULT 0,
+    meeting_status TEXT NOT NULL DEFAULT 'unscheduled',  -- unscheduled|pending_confirmation|confirmed
+    crm_logged INTEGER NOT NULL DEFAULT 0,
+    followups_sent INTEGER NOT NULL DEFAULT 0,
+    nudges_sent INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'open',            -- open|booked|handed_off|closed
+    note TEXT, meeting_time TEXT, rejected_times TEXT NOT NULL DEFAULT '[]',
+    last_outbound_at TEXT, not_before TEXT, created_at TEXT, scheduled_for TEXT, reply_header TEXT, calendar_event_id TEXT
+);
+CREATE TABLE IF NOT EXISTS messages (         -- every email after the first; each needs approval
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    draft_id INTEGER NOT NULL REFERENCES drafts(id),
+    kind TEXT NOT NULL,                             -- followup|proposal|nudge|confirmation
+    subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL,   -- pending|sent|discarded
+    flags TEXT, hook_quote TEXT, created_at TEXT NOT NULL, sent_at TEXT, send_error TEXT
+);
+CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, draft_id INTEGER NOT NULL, at TEXT NOT NULL, text TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS inbound (id TEXT PRIMARY KEY, draft_id INTEGER NOT NULL);  -- replies already processed
+CREATE TABLE IF NOT EXISTS hubspot_links (company_id INTEGER PRIMARY KEY, hs_company TEXT, hs_deal TEXT, status TEXT);
+CREATE TABLE IF NOT EXISTS suppressions (address TEXT PRIMARY KEY, reason TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
 
@@ -102,6 +133,17 @@ def init():
             c.execute("ALTER TABLE daily_records ADD COLUMN poc_source TEXT")
         if "decision" not in cols:  # migrate databases created before the decision column existed
             c.execute("ALTER TABLE daily_records ADD COLUMN decision TEXT")
+        dcols = {r["name"] for r in c.execute("PRAGMA table_info(drafts)")}
+        for col, kind in (("quantity", "REAL"), ("magnitude", "REAL"), ("gmail_thread_id", "TEXT"),
+                          ("practice", "INTEGER NOT NULL DEFAULT 0"), ("round", "INTEGER NOT NULL DEFAULT 0")):
+            if col not in dcols:
+                c.execute(f"ALTER TABLE drafts ADD COLUMN {col} {kind}")
+        if "scheduled_for" not in {r["name"] for r in c.execute("PRAGMA table_info(threads)")}:
+            c.execute("ALTER TABLE threads ADD COLUMN scheduled_for TEXT")
+        if "reply_header" not in {r["name"] for r in c.execute("PRAGMA table_info(threads)")}:
+            c.execute("ALTER TABLE threads ADD COLUMN reply_header TEXT")
+        if "calendar_event_id" not in {r["name"] for r in c.execute("PRAGMA table_info(threads)")}:
+            c.execute("ALTER TABLE threads ADD COLUMN calendar_event_id TEXT")
 
 
 def known_company_names() -> set[str]:
@@ -160,3 +202,29 @@ def update_status(record_id: int, status: str):
 def set_domain(company_id: int, domain: str | None):
     with connect() as c:
         c.execute("UPDATE companies SET domain=? WHERE id=?", (domain, company_id))
+
+
+def clock_offset() -> int:
+    with connect() as c:
+        r = c.execute("SELECT value FROM meta WHERE key='clock_offset_days'").fetchone()
+    return int(r[0]) if r else 0
+
+
+def set_clock_offset(days: int) -> None:
+    """Demo clock: pretend this many days have passed, to see follow-ups without waiting."""
+    with connect() as c:
+        c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('clock_offset_days', ?)", (str(days),))
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc) + timedelta(days=clock_offset())
+
+
+def person_key(email: str | None, name: str | None) -> str:
+    return (email or name or "").strip().lower()
+
+
+def is_blocked(email: str | None, name: str | None) -> bool:
+    keys = [k for k in ((email or "").strip().lower(), (name or "").strip().lower()) if k]
+    with connect() as c:
+        return any(c.execute("SELECT 1 FROM suppressions WHERE address=?", (k,)).fetchone() for k in keys)

@@ -14,6 +14,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MOCK_MODE", False)
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "t.db"))
     monkeypatch.setattr(config, "EMAIL_MODE", "simulate")
+    monkeypatch.setattr(config, "HUBSPOT_TOKEN", "")
+    monkeypatch.setattr(config, "CALENDAR_MODE", "local")        # .env must never make tests touch a real calendar
+    monkeypatch.setattr(sender, "TOKEN_FILE", str(tmp_path / "no_token.json"))   # nor real Gmail
     monkeypatch.setattr(config, "TEST_INBOX_EMAIL", "")
     monkeypatch.setattr(config, "SENDER_NAME", "")
     monkeypatch.setattr(config, "EMBED_BASELINE", 0.0)       # hash embeddings are not compressed like real ones
@@ -38,11 +41,11 @@ def lead(name="Acme", tier="Compliance / security stakeholder", decision="qualif
 
 GOOD = {"subject": "Acme and SOC 2 prep", "hook_fact_id": 1,
         "body": "Hi Priya,\n\nSaw Acme is hiring a Security Engineer to lead SOC 2 audit prep. That is usually when evidence "
-                "collection becomes a scramble. How are you planning to handle it at Acme?"}
+                "collection becomes a scramble. I am at Sprinto. How are you planning to handle it at Acme?"}
 
 
 def fake_model(monkeypatch, out=GOOD, calls=None):
-    def gen(r, facts, corrections, problems):
+    def gen(r, facts, corrections, problems, style=None):
         if calls is not None:
             calls.append({"facts": facts, "corrections": corrections, "problems": problems})
         return dict(out)
@@ -89,7 +92,7 @@ def test_rule_violations_are_caught_and_retried_then_shown_to_reviewer(monkeypat
 def test_invented_numbers_are_flagged_but_soc2_and_15_minutes_are_fine():
     r = {"name": "Acme", "poc_name": "Priya Nair"}
     hook = {"text": "Open role", "quote": "lead SOC 2 prep"}
-    assert not emailer.check_rules("Acme SOC 2", "Hi Priya,\n\nAcme SOC 2 and ISO 27001 Series B. Worth 15 minutes?", r, hook)
+    assert not emailer.check_rules("Acme SOC 2", "Hi Priya,\n\nSprinto, Acme SOC 2 and ISO 27001 Series B. Worth 15 minutes?", r, hook)
     assert any("unsupported number" in f for f in emailer.check_rules("x", "Hi Priya,\n\nAcme grew 300 customers", r, hook))
 
 
@@ -257,8 +260,7 @@ def test_retrieved_corrections_reach_the_drafting_prompt_and_are_recorded(monkey
 
 # ---------------------------------------------------------------- measure
 def test_disagreement_math_and_weekly_score_shows_only_with_enough_data():
-    assert feedback.disagreement("a b", "c d e", "approved") == 0 and feedback.disagreement("a", "b", "rejected") == 100
-    assert 0 < feedback.disagreement("hello there world", "one two three four", "edited", "hello there friend", "one two three four") < 50
+    assert feedback.measure("a b", "c d e", "approved")[0] == 0 and feedback.measure("a", "b", "rejected")[0] == 100
     for i in range(3):
         with db.connect() as c:
             c.execute("INSERT INTO drafts (record_id, created_at, subject, body, segment, status, disagreement, reviewed_at) "
@@ -271,3 +273,52 @@ def test_disagreement_math_and_weekly_score_shows_only_with_enough_data():
                       "VALUES (1,'x','s','b','compliance','approved',0,?)", (datetime.now(timezone.utc).isoformat(),))
     row = feedback.weekly_scores()[0]
     assert row["shown"] and row["avg_d"] == 50 and row["flag"] is True              # 50 > flag level 40
+
+
+def test_style_feedback_reaches_other_segments_and_targeting_does_not():
+    def row(tags, note, segment):
+        with db.connect() as c:
+            c.execute("""INSERT INTO corrections (draft_id, created_at, action, segment, situation, why_tags, why_note)
+                         VALUES (1, '2026-12-01T00:00:00+00:00', 'rejected', ?, 's', ?, ?)""", (segment, json.dumps(tags), note))
+    row(["too generic"], "name the product", "ceo")
+    row(["wrong person"], "talk to security", "vp")
+    assert [feedback.lesson(x) for x in feedback.style_notes()] == ["name the product"]
+    assert feedback.retrieve({"segment": "vp"}, floor=0.0) == []
+
+
+def test_score_combines_quantity_and_magnitude(monkeypatch):
+    monkeypatch.setattr(feedback, "_embed", lambda texts: [[1.0, 0.0], [0.9, (1 - 0.81) ** 0.5]])   # cosine 0.9
+    score, quantity, magnitude = feedback.measure("s", "one two three four", "edited", "s", "one two three five")
+    assert quantity == 20.0 and magnitude == 40.0 and score == 30.0
+    assert feedback.measure("s", "b", "approved") == (0.0, 0.0, 0.0)
+    assert feedback.measure("s", "b", "rejected") == (100.0, 100.0, 100.0)
+
+
+def test_magnitude_failure_falls_back_to_quantity(monkeypatch):
+    def boom(texts):
+        raise RuntimeError("offline")
+    monkeypatch.setattr(feedback, "_embed", boom)
+    assert feedback.measure("s", "one two three four", "edited", "s", "one two three five") == (20.0, 20.0, None)
+
+
+def test_history_has_rolling_trend_and_changes_are_placed_in_time(monkeypatch):
+    fake_model(monkeypatch)
+    did = emailer.draft_email(lead())
+    feedback.record_review(did, "rejected", why_note="weak")
+    feedback.log_change("before any review", "2000-01-01T00:00:00+00:00")
+    feedback.log_change("after it", "2999-01-01T00:00:00+00:00")
+    assert [(r["n"], r["trend"]) for r in feedback.history()] == [(1, 100.0)]
+    assert [c["after_n"] for c in feedback.changes()] == [0, 1]
+
+
+def test_practice_rounds_are_scored_but_never_sent(monkeypatch):
+    fake_model(monkeypatch)
+    did = emailer.draft_email(lead())
+    feedback.record_review(did, "rejected", why_note="too generic")
+    [p] = emailer.practice_round()
+    with pytest.raises(ValueError):
+        emailer.practice_round()                              # finish this one first
+    feedback.record_review(p, "approved")
+    assert sender.send_draft(p)["send_status"] == "practice" and not sender.OUTBOX.exists()
+    assert [(r["name"], r["average"]) for r in feedback.by_round()] == [("Start", 100.0), ("Round 1", 0.0)]
+    assert emailer.practice_round()                           # a second round is allowed
