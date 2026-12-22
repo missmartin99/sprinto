@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 import ui
-from lead_agent import agent, autopilot, config, db, emailer, feedback, live, pipeline, sender
+from lead_agent import agent, autopilot, config, db, emailer, feedback, live, pipeline, prepare, sender
 
 st.set_page_config(page_title="Live", page_icon="●", layout="wide")
 db.init()
@@ -51,6 +51,11 @@ with top_r:
 
 @st.fragment(run_every=3)
 def status_strip():
+    p = prepare.status()
+    if p["state"] == "running":
+        st.markdown(f'<span class="livepill"><i></i>Preparing: {e(p["step"] or "")} · {p["seconds"]} s · you can keep talking, this updates itself</span>', unsafe_allow_html=True)
+    elif p["state"] == "error":
+        st.markdown(f'<span class="livepill bad"><i></i>Preparation failed: {e(p["error"][:100])}</span>', unsafe_allow_html=True)
     err = db.get_meta("autopilot_error")
     last = db.get_meta("autopilot_last")
     if err:
@@ -63,6 +68,9 @@ def status_strip():
 
 
 status_strip()
+if prepare.status()["state"] != "running" and st.button("Prepare demo: find leads and write emails (runs in the background)"):
+    prepare.start()
+    st.rerun()
 st.write("")
 
 
@@ -83,8 +91,7 @@ def icp_panel():
     if len(rows) < config.MIN_ICP_FIT:
         st.warning(f"Only {len(rows)} ICP-fit so far, the target is {config.MIN_ICP_FIT}.")
         if st.button("Run another qualification pass", type="primary"):
-            with st.spinner("Screening more companies…"):
-                pipeline.run_daily()
+            prepare.start()
             st.rerun(scope="app")
     elif not live.review_queue() and any(r["poc_name"] for r in rows):
         with db.connect() as c:
