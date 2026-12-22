@@ -1,0 +1,31 @@
+# Render blueprint. Secrets (marked sync: false) are typed into the Render dashboard, never committed.
+services:
+  - type: web
+    name: lead-agent
+    runtime: python
+    plan: starter            # free spins down after 15 min idle and wipes its disk: the autonomous replier needs an always-on service
+    buildCommand: pip install -r requirements.txt
+    startCommand: ./start.sh
+    healthCheckPath: /_stcore/health
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - {key: PYTHON_VERSION, value: "3.12.8"}
+      - {key: DB_PATH, value: /var/data/leads.db}
+      - {key: EMAIL_MODE, value: test}              # change to evaluate on Demo Day
+      - {key: CALENDAR_MODE, value: local}          # google needs the Gmail token file with calendar scope: see DEPLOY.md
+      - {key: HUNTER_ENABLED, value: "0"}
+      - {key: MOCK_MODE, value: "0"}
+      - {key: OPENAI_MODEL, value: gpt-4.1}
+      - {key: SENDER_NAME, value: Kelly}
+      - {key: TAVILY_ENABLED, value: "1"}
+      - {key: APIFY_ENABLED, value: "0"}
+      - {key: AUTO_REPLY, value: "0"}
+      - {key: APP_PASSWORD, sync: false}
+      - {key: OPENAI_API_KEY, sync: false}
+      - {key: TAVILY_API_KEY, sync: false}
+      - {key: HUBSPOT_TOKEN, sync: false}
+      - {key: TEST_INBOX_EMAIL, sync: false}
+      - {key: EVAL_INBOX_EMAIL, sync: false}

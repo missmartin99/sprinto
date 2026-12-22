@@ -186,9 +186,27 @@ def pending_count() -> int:
         return c.execute("SELECT COUNT(*) FROM drafts WHERE status='pending'").fetchone()[0]
 
 
+def _gate():
+    """A hosted copy can send email and spend API credits, so it asks for APP_PASSWORD (set it on the server)."""
+    import hmac
+    import os
+    want = os.getenv("APP_PASSWORD", "")
+    if not want or st.session_state.get("authed"):
+        return
+    st.markdown('<div class="page-title">Lead Agent</div><div class="page-sub">Enter the access password.</div>', unsafe_allow_html=True)
+    pw = st.text_input("Password", type="password", label_visibility="collapsed", placeholder="Password")
+    if pw and hmac.compare_digest(pw, want):
+        st.session_state["authed"] = True
+        st.rerun()
+    elif pw:
+        st.error("Wrong password.")
+    st.stop()
+
+
 def shell():
     """Sidebar shared by every page: brand, navigation, send-mode notice."""
     apply_css()
+    _gate()
     with st.sidebar:
         st.markdown('<div class="brand"><div class="bn">Lead<i>·</i>Agent</div>'
                     '<div class="bs">Daily briefing for Sprinto<br>Series A–C B2B SaaS</div></div>', unsafe_allow_html=True)
