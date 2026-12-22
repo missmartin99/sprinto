@@ -300,13 +300,16 @@ def _rescue_thin_site(domain: str, pages: dict) -> dict:
     return out
 
 
-def _web_evidence(name: str) -> dict:
-    """Tavily search in place of G2/Indeed/Wellfound, which block bots. Snippets must name the company."""
-    queries = {"web_compliance": f'"{name}" SOC 2 OR ISO 27001 OR security compliance',
-               "web_hiring": f'"{name}" hiring security compliance engineer OR GRC'}
+def _web_evidence(name: str, domain: str | None) -> dict:
+    """Tavily search in place of G2/Indeed/Wellfound, which block bots. Without a verified domain we search nothing:
+    a result must contain the company's domain, because names like "Bites" or "Copley" match unrelated articles."""
+    if not domain:
+        return {k: "unavailable (blocked or not found)" for k in ("web_compliance", "web_hiring")}
+    queries = {"web_compliance": f'"{name}" {domain} SOC 2 OR ISO 27001 OR security compliance',
+               "web_hiring": f'"{name}" {domain} hiring security compliance engineer OR GRC'}
     out = {}
     for label, q in queries.items():
-        hits = webdata.tavily_search(q, must_mention=name)
+        hits = webdata.tavily_search(q, must_mention=domain)
         out[label] = " | ".join(f"{h['title']}: {h['content']} ({h['url']})" for h in hits)[:1500] or \
             "unavailable (blocked or not found)"
     return out
@@ -332,7 +335,7 @@ def scrape_company(co: dict) -> dict:
         log.info("%s: trust centre vendor %s (%s)", name, data["trust_center"]["vendor"], data["trust_center"]["vendor_role"])
     q = quote_plus(name)
     if webdata.tavily_on():
-        data["third_party"] = _web_evidence(name)
+        data["third_party"] = _web_evidence(name, domain)
     for label, url in {} if webdata.tavily_on() else {
         "g2": f"https://www.g2.com/search?query={q}",
         "indeed": f"https://www.indeed.com/jobs?q={q}+security+compliance",

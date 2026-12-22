@@ -67,13 +67,14 @@ def _tavily(path: str, body: dict) -> dict | None:
 
 
 def tavily_search(query: str, must_mention: str | None = None, max_results: int = 4) -> list[dict]:
-    """[{title, url, content}]. If must_mention is given, keeps only results that name that company (namesake guard)."""
+    """[{title, url, content}]. If must_mention is given (the company's website domain, not its name: names like
+    "Bites" are ordinary words), keeps only results whose text or URL contains it."""
     if not tavily_on() or not _allow("tavily"):
         return []
     data = _tavily("search", {"query": query, "max_results": max_results, "search_depth": "basic"})
     out = []
     for h in (data or {}).get("results", []):
-        text = f"{h.get('title', '')} {h.get('content', '')}"
+        text = f"{h.get('title', '')} {h.get('content', '')} {h.get('url', '')}"
         if must_mention and must_mention.lower() not in text.lower():
             continue
         out.append({"title": h.get("title", ""), "url": h.get("url", ""), "content": (h.get("content") or "")[:500]})

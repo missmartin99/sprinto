@@ -16,6 +16,8 @@ class Resp:
 def env(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DB_PATH", str(tmp_path / "t.db"))
     monkeypatch.setattr(config, "MOCK_MODE", False)
+    for k, v in dict(TAVILY_ENABLED=False, TAVILY_API_KEY="", APIFY_ENABLED=False, APIFY_TOKEN="").items():
+        monkeypatch.setattr(config, k, v)     # a real .env must never make tests call the network
     db.init()
     webdata.reset_run()
     calls = []
@@ -33,11 +35,12 @@ def test_off_by_default_makes_no_calls(env):
     assert webdata.apify_crawl("https://a.com") == {} and env == []
 
 
-def test_search_keeps_only_results_naming_the_company(monkeypatch):
+def test_search_keeps_only_results_with_the_company_domain(monkeypatch):
     enable(monkeypatch)
-    hits = [{"title": "Acme gets SOC 2", "url": "u1", "content": "Acme passed"}, {"title": "Other", "url": "u2", "content": "nope"}]
+    hits = [{"title": "Acme gets SOC 2", "url": "https://acme.com/security", "content": "passed"},
+            {"title": "Who to hire before the Act Bites", "url": "https://blog.example/x", "content": "Bites hiring GRC"}]
     monkeypatch.setattr(webdata.requests, "post", lambda *a, **k: Resp({"results": hits}))
-    assert [h["url"] for h in webdata.tavily_search("q", must_mention="acme")] == ["u1"]
+    assert [h["url"] for h in webdata.tavily_search("q", must_mention="acme.com")] == ["https://acme.com/security"]
 
 
 def test_run_cap_and_month_cap(monkeypatch, env):
@@ -75,5 +78,6 @@ def test_thin_site_rescued_by_tavily_then_apify(monkeypatch):
 
 def test_web_evidence_replaces_blocked_sites(monkeypatch):
     monkeypatch.setattr(webdata, "tavily_search", lambda q, must_mention=None: [{"title": "T", "content": "C", "url": "u"}] if "SOC" in q else [])
-    ev = scraper._web_evidence("Acme")
+    ev = scraper._web_evidence("Acme", "acme.com")
     assert "T: C (u)" in ev["web_compliance"] and ev["web_hiring"].startswith("unavailable")
+    assert scraper._web_evidence("Acme", None)["web_compliance"].startswith("unavailable")
