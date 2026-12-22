@@ -80,22 +80,7 @@ def line_tip() -> str:
             'Parked: already holds both SOC 2 and ISO 27001, or a rival such as Vanta or Drata runs their trust centre.</div></span>')
 
 
-def initials(name: str) -> str:
-    parts = [p for p in re.split(r"[\s\-]+", name.strip()) if p]
-    return (parts[0][0] + (parts[1][0] if len(parts) > 1 else "")).upper() if parts else "?"
-
-
-def hue(name: str) -> str:
-    return ["", "a1", "a2", "a3"][sum(map(ord, name)) % 4]
-
-
-RING = {"qualify": "#5b5bf0", "borderline": "#ff9f43"}
-
-
-def ring(score: int, decision: str) -> str:
-    col = RING.get(decision, "#b8bbd6")
-    return (f'<div class="ring" style="background:conic-gradient({col} {score * 3.6}deg,#eceefa 0)">'
-            f'<div class="in"><b>{score}</b><span>of 100</span></div></div>')
+WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
 
 
 def load(r: dict) -> dict:
@@ -110,7 +95,7 @@ def load(r: dict) -> dict:
 all_rows = [load(r) for r in db.daily_records(icp_only=False)]
 if not all_rows:
     ui.header("Leads", "Companies that match your ideal customer profile, with a contact and a draft email.")
-    st.markdown('<div class="empty"><div class="big">◎</div><div class="t">No runs yet</div>'
+    st.markdown('<div class="empty"><div class="big">§</div><div class="t">No runs yet</div>'
                 'Run the workflow to find this week\'s funded companies and score them.</div>', unsafe_allow_html=True)
     if st.button("▶ Run workflow now", type="primary"):
         with st.spinner("Running the pipeline (about 3 minutes)…"):
@@ -129,8 +114,12 @@ stages = sorted({r["funding_stage"] for r in all_rows if r["funding_stage"]})
 
 # ---------------------------------------------------------------- header
 tl, tm, tr = st.columns([6, 1.7, 1.7], vertical_alignment="center")
+from datetime import datetime  # noqa: E402
+
+tl.markdown(f'<div class="topline"><span>Daily briefing</span><span>{datetime.now().strftime("%A %d %B %Y")}</span></div>',
+            unsafe_allow_html=True)
 day = tm.selectbox("Run date", dates, label_visibility="collapsed", format_func=lambda x: f"Run: {x}")
-if tr.button("▶ Run workflow", type="primary", width="stretch"):
+if tr.button("Run workflow", type="primary", width="stretch"):
     with st.spinner("Running the pipeline (about 3 minutes)…"):
         pipeline.run_daily()
     st.rerun()
@@ -144,21 +133,15 @@ ready = [r for r in qualified if r["poc_email"]]
 to_draft = [r for r in qualified if r["poc_name"] and r["id"] not in draft_state]
 no_email = [r for r in qualified if r["poc_name"] and not r["poc_email"]]
 
-# ---------------------------------------------------------------- hero
-from datetime import datetime  # noqa: E402
-
-_h = datetime.now().hour
-greet = "Good morning" if _h < 12 else "Good afternoon" if _h < 18 else "Good evening"
+# ---------------------------------------------------------------- masthead
 n_q = len(qualified)
-headline = (f'<em>{n_q} {"company" if n_q == 1 else "companies"}</em> worth a conversation today' if n_q
-            else "No standout leads in this run")
-hero_chips = "".join(f'<div class="hc"><b>{v}</b><span>{l}</span></div>' for v, l in [
-    (len(day_rows), "companies screened"), (n_q, "qualified for Sprinto"), (len(review), "need your call"),
-    (pending_drafts, "drafts to approve")])
-st.markdown(f'''<div class="hero"><div class="eyebrow">{greet} · Sprinto growth team</div><h1>{headline}</h1>
-<p>Every day the agent finds newly funded B2B SaaS companies, checks them against Sprinto's ideal customer profile,
-finds the right person to contact and drafts the first email. You approve before anything goes out.</p>
-<div class="chips">{hero_chips}</div></div>''', unsafe_allow_html=True)
+word = WORDS[n_q] if n_q < len(WORDS) else str(n_q)
+headline = (f'<em>{word}</em> {"company" if n_q == 1 else "companies"} worth a call today.' if n_q
+            else "No standout leads in this run.")
+st.markdown(f'''<div class="mast"><h1>{headline}</h1>
+<p>The agent screened <b>{len(day_rows)}</b> newly funded B2B SaaS companies against Sprinto's ideal customer profile.
+<b>{len(review)}</b> more are borderline and need your call. Every lead below comes with the evidence, a contact and a
+draft email that waits for your yes.</p></div>''', unsafe_allow_html=True)
 st.write("")
 
 # ---------------------------------------------------------------- today's actions
@@ -174,7 +157,7 @@ for col, val, label, hint, tone in tiles:
                  unsafe_allow_html=True)
 if pending_drafts:
     a[0].page_link("pages/1_Review_drafts.py", label="Open review queue →")
-if to_draft and a[1].button(f"✉ Draft all {len(to_draft)}", key="draft_all"):
+if to_draft and a[1].button(f"Draft all {len(to_draft)}", key="draft_all"):
     with st.spinner("Drafting…"):
         made = emailer.draft_all()
     st.toast(f"{len(made)} draft(s) ready for review.")
@@ -194,12 +177,14 @@ rows_html = "".join(
     for i, (n, c) in enumerate(funnel))
 avg = round(sum(r["score"] for r in qualified) / len(qualified)) if qualified else 0
 counts = Counter(r["status"] for r in all_rows if r["decision"] in ("qualify", "borderline"))
-stages_html = "".join(f'<div class="stage{" on" if counts.get(s_) else ""}"><span>{e(s_)}</span><b>{counts.get(s_, 0)}</b></div>'
+stages_html = "".join(f'<div class="stage{" on" if counts.get(s_) else ""}"><span>{e(s_)}</span><i></i><b>{counts.get(s_, 0)}</b></div>'
                       for s_ in config.STATUSES)
 fl, fr = st.columns([3, 2])
-fl.markdown(f'<div class="panel"><div class="card-title">From news to qualified lead'
-            f'{f" · average qualified score {avg}" if qualified else ""}</div>{rows_html}</div>', unsafe_allow_html=True)
-fr.markdown(f'<div class="panel"><div class="card-title">Outreach pipeline · all runs</div><div class="stages">{stages_html}</div></div>', unsafe_allow_html=True)
+fl.markdown(f'<div class="panel"><div class="card-title">From news to lead'
+            f'</div>{rows_html}'
+            + (f'<div class="avgline"><div class="bignum">{avg}</div><span>average score of the {len(qualified)} qualified leads.<br>The qualify line is 65.</span></div>' if qualified else "")
+            + '</div>', unsafe_allow_html=True)
+fr.markdown(f'<div class="panel"><div class="card-title">Outreach pipeline, all runs</div><div class="stages">{stages_html}</div></div>', unsafe_allow_html=True)
 st.write("")
 
 # ---------------------------------------------------------------- filters
@@ -225,7 +210,7 @@ def next_action(r: dict, col):
         return
     st_ = draft_state.get(r["id"])
     if not st_:
-        if col.button("✉ Draft email", key=f"dr{r['id']}", type="primary"):
+        if col.button("Draft email", key=f"dr{r['id']}", type="primary"):
             try:
                 with st.spinner("Drafting…"):
                     emailer.draft_email(r["id"])
@@ -250,21 +235,20 @@ def lead_card(r: dict, rank: int):
         site = f'<a href="https://{e(r["domain"])}" target="_blank">{e(r["name"])}</a>' if r["domain"] else e(r["name"])
         reason = r["reasons_l"][0] if r["reasons_l"] else ""
         c1.markdown(
-            f'<span class="avatar {hue(r["name"])}">{e(initials(r["name"]))}</span><span class="lead-name">{site}</span>&nbsp; '
+            f'<div class="idx">{rank:02d}</div><span class="lead-name">{site}</span>&nbsp; '
             f'<span class="badge b-{r["decision"]}">{BADGES.get(r["decision"], r["decision"])}</span>'
-            f'<div class="muted" style="margin-top:4px">{e(r["funding_stage"] or "")} · {e(r["sector"] or "")}</div>'
+            f'<div class="sector">{e(r["funding_stage"] or "")} · {e(r["sector"] or "")}</div>'
             f'<div class="why2" title="{e(reason)}">{e(reason)}</div>', unsafe_allow_html=True)
 
         if r["score"] is not None:
             c2.markdown(
-                f'<div class="scorebox">{ring(r["score"], r["decision"])}<div style="flex:1">'
-                f'<div class="muted" style="font-weight:600;color:#44476b">Fit + need</div>'
-                f'<div class="score-wrap" title="Fit {r["fit"]}/30 · Need {r["need"]}/70 · qualify line at 65">'
+                f'<div class="bignum">{r["score"]}<small>/100</small></div>'
+                f'<div class="meter" title="Fit {r["fit"]}/30 · Need {r["need"]}/70 · qualify line at 65">'
                 f'<div class="seg-fit" style="width:{r["fit"]}%"></div><div class="seg-need" style="width:{r["need"]}%"></div>'
-                f'<div class="tick" style="left:65%"></div></div>'
-                f'<div class="muted"><span class="tip" tabindex="0"><span class="dot" style="background:#5b5bf0"></span>Fit {r["fit"]}/30{criteria_tip("fit", r)}</span> &nbsp; '
-                f'<span class="tip" tabindex="0"><span class="dot" style="background:#ff7a59"></span>Need {r["need"]}/70{criteria_tip("need", r)}</span> &nbsp; '
-                f'<span class="tip" tabindex="0" style="opacity:.75">65 = qualify{line_tip()}</span></div></div></div>',
+                f'<div class="q" style="left:65%"></div><div class="ql" style="left:65%">65</div></div>'
+                f'<div class="muted"><span class="tip" tabindex="0"><span class="sq" style="background:#15120d"></span>Fit {r["fit"]}/30{criteria_tip("fit", r)}</span> &nbsp; '
+                f'<span class="tip" tabindex="0"><span class="sq" style="background:repeating-linear-gradient(135deg,#e4381b 0 2px,transparent 2px 4px);border:1px solid #e4381b"></span>Need {r["need"]}/70{criteria_tip("need", r)}</span> &nbsp; '
+                f'<span class="tip" tabindex="0" style="opacity:.75">65 = qualify{line_tip()}</span></div>',
                 unsafe_allow_html=True)
         else:
             c2.markdown('<div class="muted">Not scored: no usable website data.<br>Check the company manually.</div>',
@@ -274,8 +258,7 @@ def lead_card(r: dict, rank: int):
             weak = (r["poc_tier"] or "").startswith(("CTO", "CEO", "Other"))   # fallback contacts: not a compliance stakeholder
             src = r.get("poc_source") or ""
             link = src.split(": ", 1)[1] if src.startswith("Web search: ") else ""
-            c3.markdown(f'<div class="contactbox"><span class="avatar sm {hue(r["poc_name"])}">{e(initials(r["poc_name"]))}</span>'
-                        f'<div class="t"><span class="contact-name">{e(r["poc_name"])}</span><div class="muted">{e(r["poc_role"] or "")}</div></div></div>'
+            c3.markdown(f'<div class="contact-name">{e(r["poc_name"])}</div><div class="muted">{e(r["poc_role"] or "")}</div>'
                         f'<div style="margin:6px 0"><span class="chip{" warn" if weak else ""}">{e(r["poc_tier"] or "")}</span>'
                         + (f'<span class="chip"><a href="{e(link)}" target="_blank">source</a></span>' if link else "") + '</div>'
                         + (f'<div class="muted">{e(r["poc_email"])}</div>' if r["poc_email"] else
