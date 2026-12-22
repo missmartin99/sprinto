@@ -9,6 +9,13 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1")
 HUNTER_API_KEY = os.getenv("HUNTER_API_KEY", "")
 HUNTER_ENABLED = os.getenv("HUNTER_ENABLED", "1") == "1"   # 0 = never call Hunter (protects credits)
+# ---- optional scraping helpers (free plans, no card; both OFF unless enabled) ----
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
+TAVILY_ENABLED = os.getenv("TAVILY_ENABLED", "0") == "1"
+APIFY_TOKEN = os.getenv("APIFY_TOKEN", "")
+APIFY_ENABLED = os.getenv("APIFY_ENABLED", "0") == "1"
+TAVILY_RUN_CAP, TAVILY_MONTH_CAP = 40, 800   # free plan = 1,000 credits a month; keep headroom
+APIFY_RUN_CAP, APIFY_MONTH_CAP = 3, 25       # free plan = $5 a month; browser crawls are the costly part
 DB_PATH = os.getenv("DB_PATH", "leads.db")
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata")
 MOCK_MODE = os.getenv("MOCK_MODE", "0") == "1"

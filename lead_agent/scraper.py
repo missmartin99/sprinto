@@ -16,7 +16,7 @@ from urllib.parse import quote_plus, urljoin, urlparse
 import requests
 from bs4 import BeautifulSoup
 
-from . import config, llm, mock_data
+from . import config, llm, mock_data, webdata
 from .llm import normalize
 
 log = logging.getLogger(__name__)
@@ -284,6 +284,34 @@ def _keyword_hits(blob: str) -> dict:
     return {sig: sum(blob.count(k) for k in kws) for sig, kws in config.SIGNAL_KEYWORDS.items()}
 
 
+def _thin(pages: dict) -> bool:
+    return sum(len(v) for v in pages.values()) < 600
+
+
+def _rescue_thin_site(domain: str, pages: dict) -> dict:
+    """Our plain fetch got (almost) nothing, usually a JavaScript site. Try Tavily's page reader, then an Apify browser crawl."""
+    text = webdata.tavily_extract(f"https://{domain}")
+    if text and len(text) >= 200:
+        return {**pages, "home": text[:3000]}
+    crawled = webdata.apify_crawl(f"https://{domain}")
+    out = dict(pages)
+    for url, txt in crawled.items():
+        out.setdefault(webdata.label_for(url), txt[:3000])
+    return out
+
+
+def _web_evidence(name: str) -> dict:
+    """Tavily search in place of G2/Indeed/Wellfound, which block bots. Snippets must name the company."""
+    queries = {"web_compliance": f'"{name}" SOC 2 OR ISO 27001 OR security compliance',
+               "web_hiring": f'"{name}" hiring security compliance engineer OR GRC'}
+    out = {}
+    for label, q in queries.items():
+        hits = webdata.tavily_search(q, must_mention=name)
+        out[label] = " | ".join(f"{h['title']}: {h['content']} ({h['url']})" for h in hits)[:1500] or \
+            "unavailable (blocked or not found)"
+    return out
+
+
 def scrape_company(co: dict) -> dict:
     if config.MOCK_MODE:
         return mock_data.SCRAPE.get(co["name"], {"pages": {}, "jobs": [], "keyword_hits": {}})
@@ -294,13 +322,18 @@ def scrape_company(co: dict) -> dict:
         log.info("%s: domain %s -> %s", name, co.get("domain"), domain)
     co["domain"] = domain
     pages, raw, urls = _company_site(domain) if domain else ({}, {}, {})
+    if domain and _thin(pages) and (webdata.tavily_on() or webdata.apify_on()):
+        log.info("%s: site text is thin, trying Tavily/Apify", name)
+        pages = _rescue_thin_site(domain, pages)
     titles, signals = find_jobs(name, raw) if domain else ([], [])
     data: dict = {"trust_center": detect_trust_center(raw, urls), "compliance_mentions": compliance_mentions(pages),
                   "job_signals": signals, "jobs": titles, "pages": pages, "third_party": {}}
     if data["trust_center"].get("vendor"):
         log.info("%s: trust centre vendor %s (%s)", name, data["trust_center"]["vendor"], data["trust_center"]["vendor_role"])
     q = quote_plus(name)
-    for label, url in {
+    if webdata.tavily_on():
+        data["third_party"] = _web_evidence(name)
+    for label, url in {} if webdata.tavily_on() else {
         "g2": f"https://www.g2.com/search?query={q}",
         "indeed": f"https://www.indeed.com/jobs?q={q}+security+compliance",
         "wellfound": f"https://wellfound.com/company/{normalize(name)}/jobs",

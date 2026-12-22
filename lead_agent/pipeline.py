@@ -1,7 +1,7 @@
 """The daily workflow, step for step as drawn in the Components Map."""
 import logging
 
-from . import config, db, hunter, llm, scraper, sources
+from . import config, db, hunter, llm, scraper, sources, webdata
 
 log = logging.getLogger(__name__)
 
@@ -20,6 +20,7 @@ def run_daily() -> list[dict]:
     shortlist = fresh[: config.SHORTLIST_SIZE]
     log.info("shortlisted %d of %d candidates", len(shortlist), len(candidates))
 
+    webdata.reset_run()
     for co in shortlist:
         company_id = db.upsert_company(co)
 
