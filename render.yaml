@@ -3,17 +3,13 @@ services:
   - type: web
     name: lead-agent
     runtime: python
-    plan: starter            # free spins down after 15 min idle and wipes its disk: the autonomous replier needs an always-on service
+    plan: free               # no card needed; sleeps after 15 min idle and loses the database on restart
     buildCommand: pip install -r requirements.txt
     startCommand: ./start.sh
     healthCheckPath: /_stcore/health
-    disk:
-      name: data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - {key: PYTHON_VERSION, value: "3.12.8"}
-      - {key: DB_PATH, value: /var/data/leads.db}
+      - {key: DB_PATH, value: leads.db}
       - {key: EMAIL_MODE, value: test}              # change to evaluate on Demo Day
       - {key: CALENDAR_MODE, value: local}          # google needs the Gmail token file with calendar scope: see DEPLOY.md
       - {key: HUNTER_ENABLED, value: "0"}
