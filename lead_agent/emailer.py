@@ -249,10 +249,12 @@ def draft_all() -> list[int]:
     """Drafts for every qualified lead that has a contact and no active draft."""
     with db.connect() as c:
         ids = [x[0] for x in c.execute("SELECT id FROM daily_records WHERE decision='qualify' ORDER BY run_date DESC, score DESC")]
-    made = []
-    for rid in ids:
+    def one(rid):
         try:
-            made.append(draft_email(rid))
+            return draft_email(rid)
         except ValueError as e:
             log.info("skipped: %s", e)
-    return made
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as ex:       # each draft is mostly waiting on the model
+        return [d for d in ex.map(one, ids) if d]

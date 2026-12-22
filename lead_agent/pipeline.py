@@ -1,9 +1,11 @@
 """The daily workflow, step for step as drawn in the Components Map."""
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 from . import config, db, hunter, llm, scraper, sources, webdata
 
 log = logging.getLogger(__name__)
+WORKERS = 6
 MAX_PASSES = 3        # qualification passes before giving up on reaching MIN_ICP_FIT
 
 
@@ -55,8 +57,12 @@ def run_daily(min_fit: int | None = None) -> list[dict]:
         batch = pool[start:start + config.SHORTLIST_SIZE]
         start += config.SHORTLIST_SIZE
         log.info("pass %d: %d companies to screen", n, len(batch))
-        for co in batch:
-            process(co)
+        with ThreadPoolExecutor(max_workers=WORKERS) as ex:      # scraping is network-bound: screen the batch in parallel
+            for fut in [ex.submit(process, co) for co in batch]:
+                try:
+                    fut.result()
+                except Exception as e:                            # one broken site must not stop the pass
+                    log.warning("screening failed: %s", e)
         have = qualified_count()
         if have >= min_fit or n == MAX_PASSES:
             log.info("pass %d done: %d ICP-fit (need %d)", n, have, min_fit)

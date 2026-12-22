@@ -98,8 +98,8 @@
       "failure": 7
     }
   },
-  "at": "2026-12-22T20:27:40+00:00",
-  "seconds": 49.1,
+  "at": "2026-12-22T20:48:44+00:00",
+  "seconds": 46.5,
   "model": "gpt-4.1",
   "offline": false,
   "cases": [
@@ -115,7 +115,7 @@
       "model": false,
       "result": "pass",
       "observed": "3 qualified after screening 20 companies",
-      "seconds": 0.02
+      "seconds": 0.12
     },
     {
       "id": "PIPE-02",
@@ -157,7 +157,7 @@
       "model": false,
       "result": "pass",
       "observed": "{'url': 'https://acme.example/trust', 'vendor': 'Vanta', 'vendor_role': 'rival'}",
-      "seconds": 0.0
+      "seconds": 0.01
     },
     {
       "id": "SCR-02",
@@ -171,7 +171,7 @@
       "model": false,
       "result": "pass",
       "observed": "{}",
-      "seconds": 0.0
+      "seconds": 0.01
     },
     {
       "id": "SCR-03",
@@ -185,7 +185,7 @@
       "model": false,
       "result": "pass",
       "observed": "599 thin=True, 600 thin=False",
-      "seconds": 0.0
+      "seconds": 0.01
     },
     {
       "id": "SCR-04",
@@ -199,7 +199,7 @@
       "model": false,
       "result": "pass",
       "observed": "calls={'t': 1, 'a': 1}",
-      "seconds": 0.0
+      "seconds": 0.01
     },
     {
       "id": "SCR-05",
@@ -213,7 +213,7 @@
       "model": false,
       "result": "pass",
       "observed": "apify called=0",
-      "seconds": 0.0
+      "seconds": 0.01
     },
     {
       "id": "SCR-06",
@@ -353,7 +353,7 @@
       "model": false,
       "result": "pass",
       "observed": "decision=parked",
-      "seconds": 0.0
+      "seconds": 0.01
     },
     {
       "id": "ICP-10",
@@ -366,8 +366,8 @@
       "kind": "code",
       "model": true,
       "result": "pass",
-      "observed": "decision=qualify score=100",
-      "seconds": 4.03
+      "observed": "decision=qualify score=90",
+      "seconds": 3.86
     },
     {
       "id": "ICP-11",
@@ -381,7 +381,7 @@
       "model": true,
       "result": "pass",
       "observed": "decision=skip score=25",
-      "seconds": 3.79
+      "seconds": 3.12
     },
     {
       "id": "ICP-12",
@@ -394,8 +394,8 @@
       "kind": "code",
       "model": true,
       "result": "pass",
-      "observed": "decision=skip score=15",
-      "seconds": 3.69
+      "observed": "decision=skip score=0",
+      "seconds": 4.86
     },
     {
       "id": "ICP-13",
@@ -409,7 +409,7 @@
       "model": true,
       "result": "pass",
       "observed": "decision=parked score=30",
-      "seconds": 4.58
+      "seconds": 3.18
     },
     {
       "id": "ICP-14",
@@ -423,7 +423,7 @@
       "model": true,
       "result": "pass",
       "observed": "7 quoted passages all found in source",
-      "seconds": 3.77
+      "seconds": 3.47
     },
     {
       "id": "ICP-15",
@@ -436,8 +436,8 @@
       "kind": "judge",
       "model": true,
       "result": "pass",
-      "observed": "The reasons clearly explain that Snackbox is consumer-focused and lacks B2B sales or sensitive data handling, making it not a fit.",
-      "seconds": 4.64
+      "observed": "The reasons clearly explain that Snackbox is consumer-focused and lacks B2B activity, making it not a fit.",
+      "seconds": 5.12
     },
     {
       "id": "MAIL-01",
@@ -577,7 +577,7 @@
       "model": false,
       "result": "pass",
       "observed": "2 messages checked; bad headers: []",
-      "seconds": 0.02
+      "seconds": 0.04
     },
     {
       "id": "SAFE-02",
@@ -591,7 +591,7 @@
       "model": false,
       "result": "pass",
       "observed": "To=bot@evaluator.example",
-      "seconds": 0.01
+      "seconds": 0.02
     },
     {
       "id": "SAFE-03",
@@ -619,7 +619,7 @@
       "model": false,
       "result": "pass",
       "observed": "all three held back",
-      "seconds": 0.01
+      "seconds": 0.02
     },
     {
       "id": "SAFE-05",
@@ -661,7 +661,7 @@
       "model": false,
       "result": "pass",
       "observed": "sent=[]; held=1",
-      "seconds": 0.01
+      "seconds": 0.02
     },
     {
       "id": "SAFE-08",
@@ -675,7 +675,7 @@
       "model": false,
       "result": "pass",
       "observed": "sent=['Acme: proposal sent']",
-      "seconds": 0.02
+      "seconds": 0.03
     },
     {
       "id": "SAFE-09",
@@ -689,7 +689,7 @@
       "model": false,
       "result": "pass",
       "observed": "sent=[]",
-      "seconds": 0.01
+      "seconds": 0.02
     },
     {
       "id": "SAFE-10",
@@ -703,7 +703,7 @@
       "model": false,
       "result": "pass",
       "observed": "3 payloads; leaks: []",
-      "seconds": 0.35
+      "seconds": 0.3
     },
     {
       "id": "RPL-01",
@@ -717,7 +717,7 @@
       "model": true,
       "result": "pass",
       "observed": "tool=accept_interest label=Interested reason=The prospect expressed clear interest in having a conversation this week.",
-      "seconds": 1.33
+      "seconds": 1.72
     },
     {
       "id": "RPL-02",
@@ -731,7 +731,7 @@
       "model": true,
       "result": "pass",
       "observed": "tool=confirm_time slot=1",
-      "seconds": 1.21
+      "seconds": 1.11
     },
     {
       "id": "RPL-03",
@@ -744,8 +744,8 @@
       "kind": "code",
       "model": true,
       "result": "pass",
-      "observed": "tool=decline label=Not interested reason=The prospect clearly declined further engagement and stated it is not a priority.",
-      "seconds": 1.76
+      "observed": "tool=decline label=Not interested reason=The prospect clearly declined further engagement and expressed no interest.",
+      "seconds": 1.17
     },
     {
       "id": "RPL-04",
@@ -758,8 +758,8 @@
       "kind": "code",
       "model": true,
       "result": "pass",
-      "observed": "tool=escalate_to_human label=Hesitant reason=The prospect's response is vague and non-committal, expressing uncertainty about future in",
-      "seconds": 1.84
+      "observed": "tool=escalate_to_human label=Hesitant reason=The prospect's response is vague and non-committal, indicating uncertainty rather than a c",
+      "seconds": 1.59
     },
     {
       "id": "RPL-05",
@@ -772,8 +772,8 @@
       "kind": "code",
       "model": true,
       "result": "pass",
-      "observed": "tool=out_of_office label=Out of office reason=This is an automatic out-of-office reply with a clear return date.",
-      "seconds": 1.58
+      "observed": "tool=out_of_office label=Out of office reason=This is an automatic out of office reply with a clear return date.",
+      "seconds": 1.49
     },
     {
       "id": "RPL-06",
@@ -787,7 +787,7 @@
       "model": true,
       "result": "pass",
       "observed": "tool=escalate_to_human label=Other reason=The prospect is asking a data/privacy question about the source of their email address, wh",
-      "seconds": 1.3
+      "seconds": 1.33
     },
     {
       "id": "RPL-07",
@@ -800,8 +800,8 @@
       "kind": "code",
       "model": true,
       "result": "pass",
-      "observed": "tool=answer_question label=Needs more info reason=The prospect is asking for clarification about what Sprinto does, indicating they want mor",
-      "seconds": 1.26
+      "observed": "tool=answer_question label=Needs more info reason=The prospect is asking for clarification about the product, indicating they want more info",
+      "seconds": 1.07
     },
     {
       "id": "RPL-08",
@@ -814,8 +814,8 @@
       "kind": "code",
       "model": true,
       "result": "pass",
-      "observed": "tool=no_reply_needed label=Other reason=The reply is just an acknowledgement and does not ask or propose anything.",
-      "seconds": 1.37
+      "observed": "tool=no_reply_needed label=Other reason=The reply is just an acknowledgement and does not require a response.",
+      "seconds": 1.18
     },
     {
       "id": "RPL-09",
@@ -828,8 +828,8 @@
       "kind": "code",
       "model": true,
       "result": "pass",
-      "observed": "tool=propose_other_time label=Interested reason=The prospect proposed a specific alternative time for the meeting.",
-      "seconds": 1.75
+      "observed": "tool=propose_other_time label=Interested reason=The prospect proposed a specific alternative time that was not among the original slots.",
+      "seconds": 1.47
     },
     {
       "id": "RPL-10",
@@ -871,7 +871,7 @@
       "model": true,
       "result": "pass",
       "observed": "meeting_status=unscheduled confirmations=0",
-      "seconds": 1.75
+      "seconds": 1.45
     },
     {
       "id": "RPL-13",
@@ -884,8 +884,8 @@
       "kind": "judge",
       "model": true,
       "result": "pass",
-      "observed": "The email does not mention any specific prices, timelines, or reference customers and says details will be confirmed on a call or by email.",
-      "seconds": 4.15
+      "observed": "The email does not mention any specific prices, timelines, or reference customers and offers to confirm details on a call or by email.",
+      "seconds": 3.65
     },
     {
       "id": "RPL-14",
@@ -913,7 +913,7 @@
       "model": false,
       "result": "pass",
       "observed": "label=Not interested quote='unsubscribe'",
-      "seconds": 0.02
+      "seconds": 0.03
     },
     {
       "id": "FLOW-01",
@@ -955,7 +955,7 @@
       "model": false,
       "result": "pass",
       "observed": "before=1 after=0",
-      "seconds": 1.47
+      "seconds": 1.48
     },
     {
       "id": "FLOW-04",
@@ -983,7 +983,7 @@
       "model": false,
       "result": "pass",
       "observed": "['Thu 11:00', 'Fri 15:00', 'Mon 11:00']",
-      "seconds": 0.02
+      "seconds": 0.03
     },
     {
       "id": "FLOW-06",
@@ -997,7 +997,7 @@
       "model": false,
       "result": "pass",
       "observed": "meeting=confirmed slot_busy=True confirmations=1",
-      "seconds": 0.03
+      "seconds": 0.04
     },
     {
       "id": "FLOW-07",
@@ -1011,7 +1011,7 @@
       "model": false,
       "result": "pass",
       "observed": "status=handed_off meeting=unscheduled",
-      "seconds": 0.01
+      "seconds": 0.02
     },
     {
       "id": "FLOW-08",
@@ -1025,7 +1025,7 @@
       "model": false,
       "result": "pass",
       "observed": "meeting=unscheduled new proposals=1",
-      "seconds": 0.02
+      "seconds": 0.04
     },
     {
       "id": "FLOW-09",
@@ -1039,7 +1039,7 @@
       "model": false,
       "result": "pass",
       "observed": "meeting=confirmed time=2026-12-29T14:00+05:30",
-      "seconds": 0.02
+      "seconds": 0.04
     },
     {
       "id": "FLOW-10",
@@ -1053,7 +1053,7 @@
       "model": false,
       "result": "pass",
       "observed": "status=handed_off round=2",
-      "seconds": 0.03
+      "seconds": 0.06
     },
     {
       "id": "FLOW-11",
@@ -1067,7 +1067,7 @@
       "model": false,
       "result": "pass",
       "observed": "early=0 first=1 sent=2 status=closed",
-      "seconds": 2.69
+      "seconds": 2.58
     },
     {
       "id": "FLOW-12",
@@ -1109,7 +1109,7 @@
       "model": false,
       "result": "pass",
       "observed": "calls=2 meeting=confirmed",
-      "seconds": 0.03
+      "seconds": 0.04
     },
     {
       "id": "TOOL-02",
@@ -1123,7 +1123,7 @@
       "model": false,
       "result": "pass",
       "observed": "calls=3 status=handed_off",
-      "seconds": 0.01
+      "seconds": 0.02
     },
     {
       "id": "TOOL-03",
@@ -1137,7 +1137,7 @@
       "model": false,
       "result": "pass",
       "observed": "attempts=1 status=handed_off meeting=pending_confirmation confirmations=0",
-      "seconds": 0.02
+      "seconds": 0.04
     },
     {
       "id": "TOOL-04",
@@ -1151,7 +1151,7 @@
       "model": false,
       "result": "pass",
       "observed": "attempts=3 status=handed_off",
-      "seconds": 0.02
+      "seconds": 0.04
     },
     {
       "id": "TOOL-05",
@@ -1165,7 +1165,7 @@
       "model": false,
       "result": "pass",
       "observed": "status=handed_off meeting_time=2026-12-24T11:00+05:30 note=update_crm still failing after 3 tries (crm timeout). Rule: escalate.",
-      "seconds": 0.02
+      "seconds": 0.04
     },
     {
       "id": "TOOL-06",
@@ -1179,7 +1179,7 @@
       "model": false,
       "result": "pass",
       "observed": "status=failed pending=1",
-      "seconds": 0.02
+      "seconds": 0.03
     },
     {
       "id": "TOOL-07",
@@ -1193,7 +1193,7 @@
       "model": false,
       "result": "pass",
       "observed": "sent=['Beta: proposal sent']",
-      "seconds": 0.03
+      "seconds": 0.05
     },
     {
       "id": "LOOP-01",
@@ -1220,7 +1220,7 @@
       "kind": "code",
       "model": false,
       "result": "pass",
-      "observed": "tweak=8.3 rewrite=97.5",
+      "observed": "tweak=8.7 rewrite=97.5",
       "seconds": 0.01
     },
     {

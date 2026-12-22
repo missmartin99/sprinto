@@ -122,7 +122,7 @@ def _compact(scraped: dict, limit: int = 20000) -> str:
 
 @contextmanager
 def connect():
-    conn = sqlite3.connect(config.DB_PATH)
+    conn = sqlite3.connect(config.DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         yield conn
