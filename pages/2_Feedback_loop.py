@@ -40,7 +40,7 @@ else:
     base_r = alt.Chart(rounds).encode(x=alt.X("name:N", sort=None, title=None, axis=alt.Axis(labelAngle=0)),
                                       y=alt.Y("average:Q", title="0-100, lower is better", scale=alt.Scale(domain=[0, 100])),
                                       tooltip=["name", "average", "n", "untouched"])
-    st.altair_chart((base_r.mark_bar(color="#257de0", size=48, cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+    st.altair_chart((base_r.mark_bar(color="#5b5bf0", size=48, cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
                      + base_r.mark_text(dy=-8, color="#191919", fontWeight="bold").encode(text="average:Q")).properties(height=260),
                     width="stretch")
     st.caption("Each bar is the average of that round's reviews. A practice round redrafts the same leads, so it shows "
@@ -53,8 +53,8 @@ else:
     y = alt.Y("disagreement:Q", title="Disagreement (lower is better)", scale=alt.Scale(domain=[0, 100]))
     tip = ["n", "date", "company", "status", "disagreement", "quantity", "magnitude", "trend"]
     base = alt.Chart(df)
-    layers = [base.mark_point(size=80, filled=True, color="#257de0", opacity=0.45).encode(x=x, y=y, tooltip=tip),
-              base.mark_line(color="#257de0", strokeWidth=2).encode(x=x, y=alt.Y("trend:Q"), tooltip=tip),
+    layers = [base.mark_point(size=80, filled=True, color="#5b5bf0", opacity=0.45).encode(x=x, y=y, tooltip=tip),
+              base.mark_line(color="#5b5bf0", strokeWidth=2).encode(x=x, y=alt.Y("trend:Q"), tooltip=tip),
               alt.Chart(pd.DataFrame({"f": [config.DISAGREEMENT_FLAG]})).mark_rule(strokeDash=[5, 4], color="#999").encode(y="f:Q")]
     if marks:
         md = pd.DataFrame([{"at": m["after_n"] + 0.5, "label": m["label"], "change": m["note"]} for m in marks])
@@ -70,7 +70,7 @@ else:
                     value_name="value").dropna()
     st.altair_chart(alt.Chart(parts).mark_line(point=True, strokeWidth=2).encode(
         x=x, y=alt.Y("value:Q", title="0-100", scale=alt.Scale(domain=[0, 100])),
-        color=alt.Color("measure:N", title=None, scale=alt.Scale(domain=["quantity", "magnitude"], range=["#257de0", "#f47230"]),
+        color=alt.Color("measure:N", title=None, scale=alt.Scale(domain=["quantity", "magnitude"], range=["#5b5bf0", "#ff7a59"]),
                         legend=alt.Legend(orient="top")),
         tooltip=["n", "date", "company", "measure", "value"]).properties(height=260), width="stretch")
     st.caption(f"Score = {config.SCORE_WEIGHT_QUANTITY:.0%} quantity (share of words changed) + "
