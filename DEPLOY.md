@@ -10,3 +10,12 @@ Notes (free plan)
 - If Render still asks for a card on the Blueprint flow, create a plain Web Service instead (New > Web Service > this repo): build `pip install -r requirements.txt`, start `./start.sh`, instance type Free, and add the same environment variables by hand.
 - Calendar: `CALENDAR_MODE=google` needs a token that includes the Calendar scope; leave `local` unless you copy that token.
 - Keep `HUNTER_ENABLED=0`. Switch `EMAIL_MODE` to `evaluate` only on Demo Day.
+
+# Deploying on Railway (faster, does not sleep while credit lasts)
+
+1. railway.com > sign in with GitHub > New Project > Deploy from GitHub repo > `missmartin99/sprinto`. It reads `railway.json`.
+2. Variables tab (paste each): `NIXPACKS_PYTHON_VERSION=3.12`, `OPENAI_API_KEY`, `TAVILY_API_KEY`, `TAVILY_ENABLED=1`, `APIFY_ENABLED=0`, `HUNTER_ENABLED=0`, `MOCK_MODE=0`, `OPENAI_MODEL=gpt-4.1`, `SENDER_NAME=Kelly`, `CALENDAR_MODE=local`, `AUTO_REPLY=1`, `APP_PASSWORD`, `EMAIL_MODE=test`, `TEST_INBOX_EMAIL`, `EVAL_INBOX_EMAIL`.
+3. Gmail files: Railway has no secret files. Paste the full text of `gmail_token.json` into a variable `GMAIL_TOKEN_JSON` (and `credentials.json` into `GOOGLE_CREDENTIALS_JSON`).
+4. Settings > Networking > Generate Domain.
+5. Optional: Settings > Volumes > add one mounted at `/data` and set `DB_PATH=/data/leads.db` so the database survives restarts.
+Changing variables restarts the service. Do that before you prepare the demo, never after.
