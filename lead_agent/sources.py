@@ -1,5 +1,6 @@
 """INPUT (stage 1): pull recent funding news from TechCrunch / Dealroom / Google News RSS."""
 import logging
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -10,13 +11,15 @@ from . import config, mock_data
 log = logging.getLogger(__name__)
 
 
-def fetch_articles() -> list[dict]:
+def fetch_articles(lookback_days: int | None = None) -> list[dict]:
     if config.MOCK_MODE:
         return mock_data.ARTICLES
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=config.NEWS_LOOKBACK_DAYS)
+    days = lookback_days or config.NEWS_LOOKBACK_DAYS
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     articles, seen_links = [], set()
     for source, url in config.RSS_FEEDS.items():
+        url = re.sub(r"when:\d+d", f"when:{days}d", url)      # a wider net on later passes
         try:
             feed = feedparser.parse(url, agent=config.USER_AGENT)
         except Exception as e:  # network errors should not kill the run

@@ -223,7 +223,7 @@ def test_inbox_reads_only_the_partner_once_and_ignores_quoted_text(monkeypatch, 
         return {"id": i, "payload": {"mimeType": "text/plain", "headers": [{"name": "From", "value": frm}],
                                      "body": {"data": base64.urlsafe_b64encode(text.encode()).decode()}}}
     got = []
-    monkeypatch.setattr(agent, "handle_reply", lambda d, text: got.append(text))
+    monkeypatch.setattr(agent, "handle_reply", lambda d, text, *a: got.append(text))
     box = FakeGmail([msg("a", "Stranger <x@evil.example>", "book it"),
                      msg("b", "Bot <me@school.example>", "Yes please.\n\nOn Mon, Kelly wrote:\n> stop emailing me")])
     inbox.sync(box)

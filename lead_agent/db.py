@@ -98,6 +98,12 @@ CREATE TABLE IF NOT EXISTS inbound (id TEXT PRIMARY KEY, draft_id INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS hubspot_links (company_id INTEGER PRIMARY KEY, hs_company TEXT, hs_deal TEXT, status TEXT);
 CREATE TABLE IF NOT EXISTS suppressions (address TEXT PRIMARY KEY, reason TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS readings (          -- how the agent read each reply: label, reason, the exact words, timing
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    draft_id INTEGER NOT NULL, at TEXT NOT NULL, reply_text TEXT NOT NULL,
+    label TEXT, tool TEXT, reason TEXT, quote TEXT,
+    received_at TEXT, answered_at TEXT, reply_seconds REAL
+);
 """
 
 
@@ -228,3 +234,14 @@ def is_blocked(email: str | None, name: str | None) -> bool:
     keys = [k for k in ((email or "").strip().lower(), (name or "").strip().lower()) if k]
     with connect() as c:
         return any(c.execute("SELECT 1 FROM suppressions WHERE address=?", (k,)).fetchone() for k in keys)
+
+
+def get_meta(key: str, default: str = "") -> str:
+    with connect() as c:
+        r = c.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return r[0] if r else default
+
+
+def set_meta(key: str, value: str) -> None:
+    with connect() as c:
+        c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))

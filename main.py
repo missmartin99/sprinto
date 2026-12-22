@@ -4,6 +4,7 @@
   python main.py followups  apply the follow-up rules now (follow-ups wait for your approval)
   python main.py inbox      watch for replies every 30 seconds (answers wait for your approval)
   python main.py crm        copy lead outcomes to HubSpot now
+  python main.py evals      run the evaluation suite (add --offline to skip the cases that call the model)
   python main.py schedule   stay running; fires every weekday at 8 AM (TIMEZONE in .env)
 (or just use cron:  0 8 * * 1-5  cd /path/to/lead-agent && python main.py run)
 """
@@ -46,6 +47,11 @@ def main():
             except Exception as e:
                 logging.warning("inbox check failed: %s", e)
             time.sleep(30)
+    elif cmd == "evals":
+        from evals import harness
+        rep = harness.run_all(offline="--offline" in sys.argv, progress=print)
+        harness.print_report(rep)
+        sys.exit(0 if rep["ship"] else 1)
     elif cmd == "crm":
         from lead_agent import config, db, hubspot
         db.init()

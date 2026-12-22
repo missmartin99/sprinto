@@ -4,6 +4,7 @@ Needs the gmail.readonly permission:  python -m lead_agent.gmail_auth
 """
 import base64
 import logging
+from datetime import datetime, timezone
 import re
 from email.utils import parseaddr
 
@@ -57,7 +58,9 @@ def sync(service=None) -> list[str]:
                 agent.mark_bounced(draft_id)
             elif text:
                 agent.set_reply_header(draft_id, headers.get("message-id"))
-                agent.handle_reply(draft_id, text)      # raises if the model is down: not marked seen, retried later
+                got = msg.get("internalDate")             # when Gmail received it: the start of the reply-time clock
+                when = datetime.fromtimestamp(int(got) / 1000, timezone.utc).isoformat(timespec="milliseconds") if got else None
+                agent.handle_reply(draft_id, text, when)  # raises if the model is down: not marked seen, retried later
             with db.connect() as c:
                 c.execute("INSERT OR IGNORE INTO inbound (id, draft_id) VALUES (?,?)", (msg["id"], draft_id))
             done.append(f"{company}: {'bounce' if bounced else 'reply'} processed")

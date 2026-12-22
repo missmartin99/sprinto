@@ -38,7 +38,7 @@ def test_rerun_same_day_does_not_duplicate():
 def test_real_mode_skips_known_companies(monkeypatch):
     pipeline.run_daily()
     monkeypatch.setattr(config, "MOCK_MODE", False)
-    monkeypatch.setattr(pipeline.sources, "fetch_articles", lambda: [])
+    monkeypatch.setattr(pipeline.sources, "fetch_articles", lambda *a: [])
     monkeypatch.setattr(
         pipeline.llm, "shortlist_companies",
         lambda arts: [{"name": "Acme Vault", "domain": "acmevault.example"}],

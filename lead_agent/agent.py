@@ -25,7 +25,7 @@ MAX_ROUNDS = 2                # counter-proposal rounds before a human takes ove
 FOLLOWUP_WORDS = 60
 SLOT_HOURS = (11, 15)
 BANNED_FOLLOWUP = [r"bumping", r"circling back", r"following up (again)?", r"just checking", r"touching base"]
-OPT_OUT_WORDS = re.compile(r"unsubscribe|stop (emailing|contacting|messaging)|remove me|do not (email|contact)|don'?t (email|contact) me", re.I)
+OPT_OUT_WORDS = re.compile(r"unsubscribe|stop (emailing|contacting|messaging|writing)|(remove|delete|take) (me|us)\b|do not (email|contact|message|write)|don'?t (email|contact|message|write)( to)? (me|us)|opt(ing)? (me|us)? ?out", re.I)
 
 # Retry table: decided before the run, per tool. A send that times out may have arrived, so it is never auto-retried.
 RETRY = {"check_calendar": {"attempts": 3, "then": "escalate"},
@@ -56,9 +56,21 @@ def run_tool(name: str, fn, *args):
 
 
 # ---------------------------------------------------------------- tools the model may ask for
+LABELS = ["Interested", "Needs more info", "Hesitant", "Not interested", "Out of office", "Other"]
+READING = {"label": {"type": "string", "enum": LABELS, "description": "How the buyer feels: Interested, Needs more info, "
+                     "Hesitant (unsure, maybe later, comparing), Not interested, Out of office, or Other"},
+           "reason": {"type": "string", "description": "One short sentence: why you chose this tool"},
+           "quote": {"type": "string", "description": "The exact words from the reply that decided it, copied verbatim"}}
+DEFAULT_LABEL = {"accept_interest": "Interested", "confirm_time": "Interested", "propose_other_time": "Interested",
+                 "decline": "Not interested", "opt_out": "Not interested", "out_of_office": "Out of office",
+                 "answer_question": "Needs more info", "no_reply_needed": "Other", "not_now": "Hesitant",
+                 "escalate_to_human": "Other"}
+
+
 def _tool(name, description, props=None):
+    props = {**(props or {}), **READING}
     return {"type": "function", "function": {"name": name, "description": description, "parameters": {
-        "type": "object", "properties": props or {}, "required": list(props or {})}}}
+        "type": "object", "properties": props, "required": list(props)}}}
 
 
 REPLY_TOOLS = [
@@ -76,21 +88,26 @@ REPLY_TOOLS = [
     _tool("out_of_office", "Pauses follow-ups. Use only for automatic away messages. Do not use when a person wrote "
           "it themselves (use not_now) or declines. Returns: paused.", {"return_date": {"type": "string", "description": "YYYY-MM-DD or empty"}}),
     _tool("answer_question", "Drafts an answer. Use when they ask about Sprinto, the product, price, timing or who you "
-          "are, or whether this is automated, and have not picked a time. Do not use for complaints, legal or data requests. Returns: a draft."),
+          "are, or whether this is automated, and have not picked a time. Do not use for complaints, legal requests, or data questions such as where we got their email or personal details (use escalate_to_human). Returns: a draft."),
     _tool("no_reply_needed", "Records the message without answering. Use for a bare thanks or acknowledgement once "
           "nothing is left to arrange. Do not use if they ask or propose anything. Returns: nothing."),
-    _tool("not_now", "Acknowledges and pauses. Use when a person says the timing is wrong or asks to be contacted later. "
+    _tool("not_now", "Acknowledges and pauses. Use ONLY when a person clearly says the timing is wrong and asks to be "
+          "contacted later, or names a later period. A hedge such as 'maybe next quarter', 'let's see how things go' or "
+          "'possibly later' is NOT this, even when it names a period: use escalate_to_human. "
           "Do not use for a flat no (use decline) or an automatic away message. Returns: paused with a draft.",
           {"resume_date": {"type": "string", "description": "YYYY-MM-DD for when to write again; estimate if vague"}}),
-    _tool("escalate_to_human", "Hands the thread to the growth lead. Use for questions, pricing, anything unclear, or "
-          "any request these tools do not cover. Do not guess. Returns: handed off.", {"reason": {"type": "string"}}),
+    _tool("escalate_to_human", "Hands the thread to the growth lead. Use when the intent is ambiguous (vague 'maybe', "
+          "'let's see'), for complaints, legal or data questions (such as 'where did you get my email'), "
+          "and anything these tools do not cover. Do not guess. Returns: handed off."),
 ]
 
 
 def read_reply(reply: str, slots: list[str], now: datetime) -> dict:
     """{'tool': name, ...arguments}. A plain opt-out is caught in code, whatever the model might say."""
     if OPT_OUT_WORDS.search(reply):
-        return {"tool": "opt_out"}
+        m = OPT_OUT_WORDS.search(reply)
+        return {"tool": "opt_out", "label": "Not interested", "reason": "They asked not to be contacted (caught by a fixed rule)",
+                "quote": m.group(0)}
     if config.MOCK_MODE:
         return {"tool": "accept_interest" if re.search(r"interested|sure|yes", reply, re.I) else "escalate_to_human",
                 "reason": "unclear"}
@@ -102,7 +119,10 @@ def read_reply(reply: str, slots: list[str], now: datetime) -> dict:
                   {"role": "user", "content": f"Today: {local(now):%A %Y-%m-%d %H:%M} {config.TIMEZONE}\n"
                    f"Slots we proposed:\n{listed}\n<data>{reply[:2000]}</data>"}])
     call = resp.choices[0].message.tool_calls[0].function
-    return {"tool": call.name, **json.loads(call.arguments or "{}")}
+    out = {"tool": call.name, **json.loads(call.arguments or "{}")}
+    if out.get("label") not in LABELS:
+        out["label"] = DEFAULT_LABEL.get(call.name, "Other")
+    return out
 
 
 # ---------------------------------------------------------------- time and the stand-in calendar
@@ -247,12 +267,43 @@ class Flow(TypedDict):
     t: dict          # the state object
     reply: str
     decision: dict
+    received_at: str | None
+
+
+def record_reading(t: dict, reply: str, decision: dict, received_at: str | None) -> None:
+    now = datetime.now(ZoneInfo("UTC")).isoformat(timespec="milliseconds")
+    with db.connect() as c:
+        c.execute("""INSERT INTO readings (draft_id, at, reply_text, label, tool, reason, quote, received_at)
+                     VALUES (?,?,?,?,?,?,?,?)""",
+                  (t["draft_id"], db.now().isoformat(timespec="seconds"), reply[:4000],
+                   decision.get("label") or DEFAULT_LABEL.get(decision.get("tool"), "Other"), decision.get("tool"),
+                   str(decision.get("reason") or "")[:400], str(decision.get("quote") or "")[:400], received_at or now))
+
+
+def readings(draft_id: int | None = None) -> list[dict]:
+    with db.connect() as c:
+        q = "SELECT * FROM readings" + (" WHERE draft_id=?" if draft_id else "") + " ORDER BY id"
+        return [dict(r) for r in c.execute(q, (draft_id,) if draft_id else ())]
+
+
+def mark_answered(draft_id: int) -> None:
+    """The first message we send after a reply closes its timer: that is the agent's reply time."""
+    now = datetime.now(ZoneInfo("UTC"))
+    with db.connect() as c:
+        r = c.execute("SELECT id, received_at FROM readings WHERE draft_id=? AND answered_at IS NULL ORDER BY id DESC LIMIT 1",
+                      (draft_id,)).fetchone()
+        if r:
+            secs = (now - datetime.fromisoformat(r["received_at"])).total_seconds()
+            c.execute("UPDATE readings SET answered_at=?, reply_seconds=? WHERE id=?",
+                      (now.isoformat(timespec="milliseconds"), round(max(secs, 0), 1), r["id"]))
 
 
 def n_read(f: Flow):
     slots = json.loads(f["t"]["times_proposed"])
     decision = read_reply(f["reply"], slots, db.now())
-    event(f["t"]["draft_id"], f"Reply read as: {decision['tool']}")
+    event(f["t"]["draft_id"], f"Read the reply as {decision.get('label') or DEFAULT_LABEL.get(decision['tool'], 'Other')} "
+                              f"and chose: {decision['tool']}")
+    record_reading(f["t"], f["reply"], decision, f.get("received_at"))
     return {"decision": decision}
 
 
@@ -311,7 +362,7 @@ def n_later(f: Flow):
 def n_quiet(f: Flow):
     if f["t"]["reply_status"] == "no_reply":
         f["t"]["reply_status"] = "question"         # any reply stops follow-ups
-    event(f["t"]["draft_id"], "No answer needed")
+    silent(f["t"], "a thank-you needs no answer")
     return {"t": f["t"]}
 
 
@@ -424,7 +475,7 @@ def n_decline(f: Flow):
     t = f["t"]
     t["reply_status"], t["status"], t["note"] = "not_interested", "closed", "not interested"
     _log_outcome(t, "not interested")
-    queue(t, "closing", f"Hi {_first(t)},\n\nUnderstood, thanks for letting me know. I will not follow up.{_sign()}")
+    silent(t, "they said no clearly, so another email would be pressure")
     return {"t": t}
 
 
@@ -434,11 +485,17 @@ def suppress(t: dict, reason: str) -> None:
                   (db.person_key(t["to_email"], t["to_name"]), reason, db.now().isoformat(timespec="seconds")))
 
 
+def silent(t: dict, why: str) -> None:
+    """Choosing not to write back is an action too: it is logged so it is visible."""
+    event(t["draft_id"], f"Deliberately did not reply: {why}")
+
+
 def n_opt_out(f: Flow):
     t = f["t"]
     suppress(t, "asked not to be contacted")
     t["reply_status"], t["status"], t["note"] = "opted_out", "closed", "opted out: permanently blocked"
     event(t["draft_id"], "Person permanently blocked")
+    silent(t, "they asked not to be contacted, so nothing more is sent")
     _log_outcome(t, "not interested")
     return {"t": t}
 
@@ -481,7 +538,7 @@ def _graph():
 GRAPH = _graph()
 
 
-def handle_reply(draft_id: int, reply: str) -> dict:
+def handle_reply(draft_id: int, reply: str, received_at: str | None = None) -> dict:
     """Any reply stops follow-ups first, then the graph decides what happens next. Returns the new state."""
     if not reply.strip():
         raise ValueError("the reply is empty")
@@ -494,7 +551,7 @@ def handle_reply(draft_id: int, reply: str) -> dict:
         else:
             if t["status"] != "open":                  # they wrote again, so the conversation is live
                 t["status"], t["note"] = "open", None
-            GRAPH.invoke({"t": t, "reply": reply, "decision": {}})
+            GRAPH.invoke({"t": t, "reply": reply, "decision": {}, "received_at": received_at})
     except ToolFailed as e:
         hand_off(t, str(e))
     save(t)
@@ -710,8 +767,39 @@ def approve_message(message_id: int, body: str | None = None, service=None) -> d
                 except Exception as e:
                     event(t["draft_id"], f"Calendar invite failed: {str(e)[:150]}")
         event(t["draft_id"], f"{m['kind']} {res['send_status']} (test inbox only)")
+        if m["kind"] not in ("followup", "nudge"):
+            mark_answered(t["draft_id"])
         save(t)
     return res
+
+
+# ---------------------------------------------------------------- autonomous replies (Demo Day)
+def autopilot_on() -> bool:
+    return db.get_meta("autopilot", "1" if config.AUTO_REPLY else "0") == "1"
+
+
+def auto_send_pending(service=None) -> list[str]:
+    """Send replies the agent wrote without waiting for a click. Safe by construction:
+    - only messages in an existing thread (never a first email), only to the one test/evaluator address (sender.py)
+    - a message with a rule flag (unverified number, competitor, forbidden phrase) is held for a person
+    - a blocked person is never written to"""
+    sent = []
+    with db.connect() as c:
+        pending = [dict(r) for r in c.execute("SELECT * FROM messages WHERE status='pending' ORDER BY id")]
+    for m in pending:
+        flags = json.loads(m["flags"] or "[]")
+        t = get_thread(m["draft_id"])
+        if flags:
+            if not any(e["text"].startswith("Held for you") and m["kind"] in e["text"] for e in events(m["draft_id"])):
+                event(m["draft_id"], f"Held for you ({m['kind']}): " + "; ".join(flags)[:200])
+            continue
+        if db.is_blocked(t["to_email"], t["to_name"]):
+            continue
+        res = approve_message(m["id"], service=service)
+        if res["send_status"] in ("sent", "simulated"):
+            event(m["draft_id"], f"Sent automatically: {m['kind']} (autonomous mode)")
+            sent.append(f"{t['company']}: {m['kind']} sent")
+    return sent
 
 
 def discard_message(message_id: int) -> None:

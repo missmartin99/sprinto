@@ -27,6 +27,8 @@ TEST_INBOX_EMAIL = os.getenv("TEST_INBOX_EMAIL", "")    # Live sending to prospe
 EVAL_INBOX_EMAIL = os.getenv("EVAL_INBOX_EMAIL", "")    # EMAIL_MODE=evaluate: your evaluator's bot. Never a prospect.
 CALENDAR_MODE = os.getenv("CALENDAR_MODE", "local")     # local = .ics file only | google = your Google Calendar
 HUBSPOT_TOKEN = os.getenv("HUBSPOT_TOKEN", "")            # service key; empty = no outside CRM
+AUTO_REPLY = os.getenv("AUTO_REPLY", "0") == "1"        # answer replies without a click (only to the test/evaluator inbox)
+MIN_ICP_FIT = int(os.getenv("MIN_ICP_FIT", "3"))        # Demo Day: run more qualification passes until this many fit
 SENDER_NAME = os.getenv("SENDER_NAME", "")              # signs the draft locally; never sent to the model
 EMBED_MODEL = os.getenv("EMBED_MODEL", "text-embedding-3-small")
 RETRIEVE_K = 5                  # corrections shown to the drafting model

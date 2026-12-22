@@ -134,6 +134,29 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {transform:translate(-2px,
 .avgline {display:flex; align-items:baseline; gap:12px; margin-top:16px; padding-top:12px; border-top:1px solid var(--ink);}
 .avgline .bignum {font-size:3rem;} .avgline span {font-size:.86rem; color:var(--ink2);}
 
+
+/* ---------- live page ---------- */
+.pn {display:inline-block; min-width:22px; height:22px; line-height:22px; text-align:center; background:var(--red); color:#fff; font-family:var(--mono) !important; font-size:.72rem; font-weight:700; margin-right:8px;}
+.livepill {display:inline-flex; align-items:center; gap:8px; font-family:var(--mono) !important; font-size:.68rem; letter-spacing:.08em; text-transform:uppercase; border:1px solid var(--ink); padding:5px 10px; background:var(--card);}
+.livepill i {width:9px; height:9px; background:var(--green); display:inline-block; animation:pulse 1.4s infinite;}
+.livepill.off i {background:var(--ink2); animation:none;} .livepill.bad i {background:var(--red);}
+@keyframes pulse {0%,100% {opacity:1} 50% {opacity:.25}}
+.tbl {width:100%; border-collapse:collapse; font-size:.84rem;}
+.tbl th {font-family:var(--mono) !important; font-size:.62rem; letter-spacing:.08em; text-transform:uppercase; color:var(--ink2); text-align:left; padding:6px 8px 6px 0; border-bottom:1px solid var(--ink); font-weight:600;}
+.tbl td {padding:9px 8px 9px 0; border-bottom:1px solid var(--rule); vertical-align:top;}
+.tbl a {color:var(--ink); border-bottom:1px solid var(--red); text-decoration:none; margin-right:6px; font-size:.78rem;}
+.demo {display:inline-block; font-family:var(--mono) !important; font-size:.58rem; letter-spacing:.08em; text-transform:uppercase; border:1px solid var(--ochre); color:var(--ochre); padding:1px 5px; margin-left:4px;}
+.lab {display:inline-block; font-family:var(--mono) !important; font-size:.62rem; font-weight:700; letter-spacing:.07em; text-transform:uppercase; padding:3px 8px; border:1.5px solid currentColor;}
+.lab.l-interested {color:var(--green);} .lab.l-needs-more-info {color:#1d5fa8;} .lab.l-hesitant {color:var(--ochre);} .lab.l-not-interested {color:var(--red);}
+.lab.l-awaiting-reply, .lab.l-other, .lab.l-out-of-office {color:var(--ink2);} .lab.dim {opacity:.35;}
+.conv {border:1px solid var(--ink); background:var(--card); padding:8px 10px; margin-bottom:6px;}
+.conv.sel {background:var(--ink); color:var(--paper);} .conv.sel .muted {color:#cfc7b4;} .conv b {font-family:var(--serif) !important; font-size:1.05rem;}
+.msg {border:1px solid var(--ink); background:var(--card); padding:9px 12px; margin-bottom:8px; font-size:.88rem; white-space:pre-wrap;}
+.msg.in {background:#fff7d6;} .msg .who {font-family:var(--mono) !important; font-size:.62rem; letter-spacing:.07em; text-transform:uppercase; color:var(--ink2); display:flex; justify-content:space-between; margin-bottom:4px;}
+.logrow {display:flex; gap:12px; padding:6px 0; border-bottom:1px solid var(--rule); font-size:.84rem;}
+.logrow .tm {font-family:var(--mono) !important; font-size:.7rem; color:var(--ink2); width:62px; flex:none; padding-top:2px;}
+.logrow.quiet b {color:var(--red);}
+
 /* ---------- widgets ---------- */
 .stButton button, .stDownloadButton button {border-radius:0; border:1px solid var(--ink); background:var(--card); color:var(--ink); font-family:var(--mono) !important; font-weight:600; font-size:.72rem; letter-spacing:.02em; text-transform:none; transition:background .1s, color .1s, transform .1s, box-shadow .1s;}
 .stButton button:hover, .stDownloadButton button:hover {background:var(--ink); color:var(--paper); border-color:var(--ink);}
@@ -170,10 +193,12 @@ def shell():
         st.markdown('<div class="brand"><div class="bn">Lead<i>·</i>Agent</div>'
                     '<div class="bs">Daily briefing for Sprinto<br>Series A–C B2B SaaS</div></div>', unsafe_allow_html=True)
         n = pending_count()
+        st.page_link("pages/0_Live.py", label="00  Live demo")
         st.page_link("dashboard.py", label="01  Leads")
         st.page_link("pages/1_Review_drafts.py", label="02  Review drafts" + (f"  [{n}]" if n else ""))
         st.page_link("pages/3_Conversations.py", label="03  Conversations")
         st.page_link("pages/2_Feedback_loop.py", label="04  Feedback loop")
+        st.page_link("pages/4_Evals.py", label="05  Evals")
         st.write("")
         if config.EMAIL_MODE == "evaluate":
             st.markdown(f'<span class="modepill test">EVALUATION MODE<br>Approved emails go only to {html.escape(config.EVAL_INBOX_EMAIL or "(not set)")}.</span>', unsafe_allow_html=True)

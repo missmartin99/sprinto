@@ -188,3 +188,14 @@ Retry table: check_calendar 3 tries then escalate; book_meeting 3 then abort; up
 send_email never auto-retried (a timeout may have delivered). Meeting is booked before the confirmation is written.
 Stand-ins in this version: replies are pasted in, the calendar is local (.ics files), and a demo clock skips days.
 Every email needs approval and goes only to the test inbox.
+
+
+SESSION 5: EVALS AND DEMO DAY
+-----------------------------
+Evals live in evals/ (cases.py = the cases, harness.py = the runner). Run: python main.py evals  (add --offline to skip model calls).
+A case = input + expected behaviour + assertion (code for hard rules, LLM judge for soft ones) + severity (Critical: must never happen,
+one failure means do not ship; High: counts against the pass rate; Low: logged). Each case is tagged with the decision point it tests
+(DP1 shortlist, DP2 scraper sufficiency, DP3 retry cap, DP4/5 evidence and scoring, DP6 reply branch, DP7 scheduling, DP8 booking tools)
+and a partition (boundary, deep valid, deep invalid, missing, failure). Every case runs in a throwaway database with email simulated,
+a local calendar and all paid or external services off. Results: evals/results/latest.json, shown on the Evals page.
+See DEMO_DAY.md for the live-demo setup and run of show.
