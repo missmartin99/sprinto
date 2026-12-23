@@ -52,6 +52,8 @@ with top_r:
 
 @st.fragment(run_every=3)
 def status_strip():
+    if config.EMAIL_MODE in ("test", "evaluate") and (why := sender.token_problem()):
+        st.error(f"Email cannot be sent: {why}")
     p = prepare.status()
     if p["state"] == "running":
         st.markdown(f'<span class="livepill"><i></i>Preparing: {e(p["step"] or "")} · {p["seconds"]} s · you can keep talking, this updates itself</span>', unsafe_allow_html=True)

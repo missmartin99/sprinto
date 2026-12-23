@@ -303,3 +303,17 @@ def test_company_progress_steps_follow_the_conversation(monkeypatch, thread):
     assert states()["Reply received"] == "done" and states()["Agent read it"] == "done" and states()["Meeting booked"] == "todo"
     approve(thread)
     assert states()["Agent answered"] == "done"
+
+
+def test_gmail_token_problems_are_explained(tmp_path, monkeypatch):
+    f = tmp_path / "tok.json"
+    monkeypatch.setattr(sender, "TOKEN_FILE", str(f))
+    assert "missing" in sender.token_problem()
+    f.write_text("")
+    assert "EMPTY" in sender.token_problem()
+    f.write_text("{not json")
+    assert "not valid JSON" in sender.token_problem()
+    f.write_text('{"installed": {}}')
+    assert "wrong file" in sender.token_problem()
+    f.write_text('{"token": "x", "refresh_token": "y"}')
+    assert sender.token_problem() is None

@@ -59,12 +59,34 @@ def build_clean_message(draft: dict, to_addr: str) -> EmailMessage:
     return msg
 
 
+def token_problem() -> str | None:
+    """Plain-words reason the Gmail token cannot be used, or None if it looks fine. Never shows the contents."""
+    import json
+    f = Path(TOKEN_FILE)
+    if not f.exists():
+        return f"{TOKEN_FILE} is missing on this server. Add it as a Secret File."
+    raw = f.read_text().strip()
+    if not raw:
+        return f"{TOKEN_FILE} on this server is EMPTY. Paste the full contents of your local gmail_token.json into the Secret File."
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        return f"{TOKEN_FILE} on this server is not valid JSON. Paste the whole file again, from the first {{ to the last }}."
+    if "installed" in d or "web" in d:
+        return f"{TOKEN_FILE} holds the wrong file (credentials.json). Paste gmail_token.json instead."
+    if not d.get("refresh_token"):
+        return f"{TOKEN_FILE} has no refresh_token. Run python -m lead_agent.gmail_auth locally and paste the new file."
+    return None
+
+
 def _gmail_service():
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
     if not Path(TOKEN_FILE).exists():
         raise RuntimeError(f"{TOKEN_FILE} not found. Run:  python -m lead_agent.gmail_auth  (needs credentials.json)")
+    if (why := token_problem()):
+        raise RuntimeError(why)
     creds = Credentials.from_authorized_user_file(TOKEN_FILE)     # use whatever scopes were approved
     if creds.expired and creds.refresh_token:
         creds.refresh(Request())
