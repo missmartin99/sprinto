@@ -34,6 +34,14 @@ def title(n: int, text: str) -> str:
     return f'<div class="card-title"><span class="pn">{n}</span>{e(text)}</div>'
 
 
+def tidy(text: str, limit: int = 380) -> str:
+    """Email text for display: no runs of blank lines, trimmed."""
+    t = re.sub(r"[ \t]+\n", "\n", text.strip())
+    t = re.sub(r"\n{3,}", "\n\n", t)
+    t = re.sub(r"\n\s*\n(?=\s*\d\.\s)", "\n", t)            # keep a numbered list of times tight
+    return t if len(t) <= limit else t[:limit].rsplit(" ", 1)[0] + " …"
+
+
 def slug(label: str) -> str:
     return "l-" + label.lower().replace(" ", "-")
 
@@ -81,10 +89,13 @@ def status_strip():
     st.markdown(pill, unsafe_allow_html=True)
 
 
-status_strip()
-if prepare.status()["state"] != "running" and st.button("Prepare demo: find leads and write emails (runs in the background)"):
-    prepare.start()
-    st.rerun()
+bar_l, bar_r = st.columns([3, 2], vertical_alignment="center")
+with bar_l:
+    status_strip()
+with bar_r:
+    if prepare.status()["state"] != "running" and st.button("Prepare demo: find leads, write emails", width="stretch", help="Runs in the background. Do this before you present."):
+        prepare.start()
+        st.rerun()
 st.write("")
 
 
@@ -167,7 +178,7 @@ def counters_panel():
     avg = "n/a" if k["avg_seconds"] is None else f'{k["avg_seconds"]:.1f} s'
     tiles = [(k["emails"], "Emails sent"), (k["replies"], "Replies received"), (k["meetings"], "Meetings booked"), (avg, "Average agent reply time")]
     for col, (v, lab) in zip(st.columns(4), tiles):
-        col.markdown(f'<div class="kpi"><div class="v">{v}</div><div class="l">{lab}</div></div>', unsafe_allow_html=True)
+        col.markdown(f'<div class="kpi s"><div class="v">{v}</div><div class="l">{lab}</div></div>', unsafe_allow_html=True)
 
 
 counters_panel()
@@ -178,15 +189,15 @@ st.write("")
 @st.fragment(run_every=2)
 def company_view(draft_id: int, company: str, contact: str | None, role: str | None):
     steps = live.progress(draft_id)
-    html_steps = "".join(f'<div class="step {x["state"]}"><div class="n">Step {i}</div><div class="t">{e(x["label"])}</div>'
+    html_steps = "".join(f'<div class="step {x["state"]}"><div class="n">{"✓ " if x["state"] == "done" else "● " if x["state"] == "now" else ""}Step {i}</div><div class="t">{e(x["label"])}</div>'
                          f'<div class="d">{e(x["note"]) if x["note"] else "&nbsp;"}</div></div>' for i, x in enumerate(steps, 1))
     st.markdown(f'<div class="muted" style="margin-bottom:2px">{e(contact or "")}{" · " + e(role) if role else ""} · demo recipient {e(live.target_address())}</div>'
                 f'<div class="steps">{html_steps}</div>', unsafe_allow_html=True)
     left, right = st.columns([3, 2])
     with left:
         msgs = "".join(f'<div class="msg{" in" if m["who"].startswith("Prospect") else ""}"><div class="who"><span>{e(m["who"])} · {e(m["kind"])}</span>'
-                       f'<span>{live.ist(m["at"])}</span></div>{e(m["text"][:520])}</div>' for m in live.chain(draft_id)[-5:])
-        st.markdown(f'<div class="panel">{title(4, "Emails and replies")}{msgs or "<div class=muted>Nothing sent yet. Send the email from the Setup tab.</div>"}</div>',
+                       f'<span>{live.ist(m["at"])}</span></div>{e(tidy(m["text"]))}</div>' for m in reversed(live.chain(draft_id)[-4:]))
+        st.markdown(f'<div class="panel">{title(4, "Emails and replies, newest first")}{msgs or "<div class=muted>Nothing sent yet. Send the email from the Setup tab.</div>"}</div>',
                     unsafe_allow_html=True)
     with right:
         rd = live.latest_reading(draft_id)

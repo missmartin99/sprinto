@@ -130,6 +130,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {transform:translate(-2px,
 .stApp [data-testid="stHeadingWithActionElements"] h2 span, .stApp [data-testid="stHeadingWithActionElements"] h3 span,
 .stApp [data-testid="stHeadingWithActionElements"] h2, .stApp [data-testid="stHeadingWithActionElements"] h3 {font-family:var(--serif) !important; font-weight:600; letter-spacing:-.02em; color:var(--ink);}
 .kpi {padding:14px 16px;} .kpi .v {font-family:var(--serif) !important; font-size:2.8rem; font-weight:600; letter-spacing:-.04em; line-height:1;}
+.kpi.s {padding:10px 14px;} .kpi.s .v {font-size:2.1rem;}
 .kpi .l {font-family:var(--mono) !important; font-size:.64rem; letter-spacing:.07em; text-transform:uppercase; color:var(--ink2); margin-top:6px;}
 .avgline {display:flex; align-items:baseline; gap:12px; margin-top:16px; padding-top:12px; border-top:1px solid var(--ink);}
 .avgline .bignum {font-size:3rem;} .avgline span {font-size:.86rem; color:var(--ink2);}
@@ -166,6 +167,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {transform:translate(-2px,
 .step.done {background:#e6efe4;} .step.done .n {color:var(--green);}
 .step.now {background:#fff4c2; outline:2px solid var(--ink); outline-offset:-2px;} .step.now .n {color:var(--ink);}
 .step.todo {opacity:.5;}
+.step.now .n::after {content:''; display:inline-block; width:7px; height:7px; background:var(--red); margin-left:6px; animation:pulse 1.2s infinite;}
 /* ---------- widgets ---------- */
 .stButton button, .stDownloadButton button {border-radius:0; border:1px solid var(--ink); background:var(--card); color:var(--ink); font-family:var(--mono) !important; font-weight:600; font-size:.72rem; letter-spacing:.02em; text-transform:none; transition:background .1s, color .1s, transform .1s, box-shadow .1s;}
 .stButton button:hover, .stDownloadButton button:hover {background:var(--ink); color:var(--paper); border-color:var(--ink);}
