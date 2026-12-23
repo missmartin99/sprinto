@@ -82,11 +82,15 @@ def icp_panel():
     for r in rows[:8]:
         links = " ".join(f'<a href="{e(u)}" target="_blank">source {i}</a>' for i, u in enumerate(r["sources"], 1))
         contact = (f'{e(r["poc_name"])}<div class="muted">{e(r["poc_role"] or "")}</div>' if r["poc_name"] else '<span class="muted">no contact yet</span>')
-        mail = f'{e(r["poc_email"])}<span class="demo">Demo only</span>' if r["poc_email"] else '<span class="muted">none</span><span class="demo">Demo only</span>'
+        where = e(live.target_address())
+        if r["poc_email"]:
+            mail = f'{e(r["poc_email"])}<span class="demo">Demo only</span><div class="muted" style="word-break:break-all">Not used. Email goes to {where}</div>'
+        else:
+            mail = f'<span class="muted">Not looked up (Hunter off)</span><span class="demo">Demo only</span><div class="muted" style="word-break:break-all">Email goes to {where}</div>'
         body += (f'<tr><td><b>{e(r["name"])}</b><div class="muted">{e(r["funding_stage"] or "")} · score {r["score"]}</div></td>'
                  f'<td>{e(r["why"][:230])}<div style="margin-top:4px">{links}</div></td><td>{contact}</td><td>{mail}</td></tr>')
     st.markdown(f'<div class="panel">{title(1, f"ICP-fit companies ({len(rows)}, minimum {config.MIN_ICP_FIT})")}'
-                f'<table class="tbl"><tr><th>Company</th><th>Why it fits, with sources</th><th>Contact</th><th>Email (never used)</th></tr>'
+                f'<table class="tbl"><tr><th>Company</th><th>Why it fits, with sources</th><th>Contact</th><th>Contact email</th></tr>'
                 f'{body or "<tr><td colspan=4 class=muted>None yet. Run a qualification pass.</td></tr>"}</table></div>', unsafe_allow_html=True)
     if len(rows) < config.MIN_ICP_FIT:
         st.warning(f"Only {len(rows)} ICP-fit so far, the target is {config.MIN_ICP_FIT}.")
