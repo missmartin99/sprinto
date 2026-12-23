@@ -7,3 +7,4 @@ gmail_token.json
 credentials.json
 client_secret*.json
 outbox/
+evals/results/latest_offline.json

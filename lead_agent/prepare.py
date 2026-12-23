@@ -33,10 +33,12 @@ def _job(draft: bool) -> None:
         db.set_meta("prepare_error", str(e)[:200])
 
 
-def start(draft: bool = True) -> bool:
-    """False if a job is already running."""
+def start(draft: bool = True, fresh: bool = True) -> bool:
+    """False if a job is already running. fresh=True begins a new demo run: the Live page then shows only what this run creates."""
     if status()["state"] == "running":
         return False
+    if fresh:
+        db.new_session()
     db.set_meta("prepare_state", "running")
     db.set_meta("prepare_since", str(time.time()))
     db.set_meta("prepare_error", "")

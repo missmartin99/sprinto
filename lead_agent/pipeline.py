@@ -10,9 +10,10 @@ MAX_PASSES = 3        # qualification passes before giving up on reaching MIN_IC
 
 
 def qualified_count() -> int:
-    """Companies judged ICP-fit so far (all runs): the number the Demo Day rule counts."""
+    """Companies judged ICP-fit in the current run: the number the Demo Day rule counts."""
+    rec, _ = db.session_marks()
     with db.connect() as c:
-        return c.execute("SELECT COUNT(DISTINCT company_id) FROM daily_records WHERE decision='qualify'").fetchone()[0]
+        return c.execute("SELECT COUNT(DISTINCT company_id) FROM daily_records WHERE decision='qualify' AND id>?", (rec,)).fetchone()[0]
 
 
 def process(co: dict) -> dict:

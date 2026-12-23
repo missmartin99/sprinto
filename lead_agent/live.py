@@ -27,8 +27,8 @@ def icp_fit() -> list[dict]:
             SELECT r.id, r.score, r.reasons, r.evidence, r.poc_name, r.poc_role, r.poc_email, r.poc_tier, r.poc_source,
                    c.name, c.domain, c.funding_stage, c.source_url
             FROM daily_records r JOIN companies c ON c.id=r.company_id
-            WHERE r.decision='qualify' AND r.id IN (SELECT MAX(id) FROM daily_records GROUP BY company_id)
-            ORDER BY r.score DESC, r.id DESC""")]
+            WHERE r.decision='qualify' AND r.id>? AND r.id IN (SELECT MAX(id) FROM daily_records GROUP BY company_id)
+            ORDER BY r.score DESC, r.id DESC""", (db.session_marks()[0],))]
     for r in rows:
         r["why"] = (json.loads(r["reasons"] or "[]") or [""])[0]
         sources = []
@@ -45,13 +45,20 @@ def icp_fit() -> list[dict]:
 
 
 # 3 ---------------------------------------------------------------- counters
+def _mine(rows: list[dict], key: str = "draft_id") -> list[dict]:
+    """Only what belongs to the current demo run."""
+    dr = db.session_marks()[1]
+    return [r for r in rows if r[key] > dr]
+
+
 def counters() -> dict:
+    dr = db.session_marks()[1]
     with db.connect() as c:
-        first = c.execute("SELECT COUNT(*) FROM drafts WHERE practice=0 AND send_status IN ('sent','simulated')").fetchone()[0]
-        later = c.execute("SELECT COUNT(*) FROM messages WHERE status='sent'").fetchone()[0]
-        replies = c.execute("SELECT COUNT(*) FROM readings").fetchone()[0]
-        meetings = c.execute("SELECT COUNT(*) FROM threads WHERE meeting_status='confirmed'").fetchone()[0]
-        avg = c.execute("SELECT AVG(reply_seconds) FROM readings WHERE reply_seconds IS NOT NULL").fetchone()[0]
+        first = c.execute("SELECT COUNT(*) FROM drafts WHERE id>? AND practice=0 AND send_status IN ('sent','simulated')", (dr,)).fetchone()[0]
+        later = c.execute("SELECT COUNT(*) FROM messages WHERE draft_id>? AND status='sent'", (dr,)).fetchone()[0]
+        replies = c.execute("SELECT COUNT(*) FROM readings WHERE draft_id>?", (dr,)).fetchone()[0]
+        meetings = c.execute("SELECT COUNT(*) FROM threads WHERE draft_id>? AND meeting_status='confirmed'", (dr,)).fetchone()[0]
+        avg = c.execute("SELECT AVG(reply_seconds) FROM readings WHERE draft_id>? AND reply_seconds IS NOT NULL", (dr,)).fetchone()[0]
     return {"emails": first + later, "replies": replies, "meetings": meetings, "avg_seconds": avg}
 
 
@@ -59,9 +66,9 @@ def counters() -> dict:
 def conversations() -> list[dict]:
     out = []
     last = {}
-    for rd in agent.readings():
+    for rd in _mine(agent.readings()):
         last[rd["draft_id"]] = rd
-    for t in agent.threads():
+    for t in _mine(agent.threads()):
         sent = len(agent.messages(t["draft_id"], "sent"))
         rd = last.get(t["draft_id"])
         out.append({"draft_id": t["draft_id"], "company": t["company"], "contact": t["to_name"], "emails": 1 + sent,
@@ -85,7 +92,7 @@ def chain(draft_id: int) -> list[dict]:
 
 # 5 ---------------------------------------------------------------- the agent's reading
 def latest_reading(draft_id: int | None = None) -> dict | None:
-    rs = agent.readings(draft_id)
+    rs = agent.readings(draft_id) if draft_id else _mine(agent.readings())
     return rs[-1] if rs else None
 
 
@@ -95,7 +102,7 @@ def action_log(limit: int = 14) -> list[dict]:
         rows = [dict(r) for r in c.execute("""
             SELECT e.id, e.at, e.text, co.name AS company FROM events e
             JOIN drafts d ON d.id=e.draft_id JOIN daily_records r ON r.id=d.record_id JOIN companies co ON co.id=r.company_id
-            ORDER BY e.id DESC LIMIT ?""", (limit,))]
+            WHERE e.draft_id>? ORDER BY e.id DESC LIMIT ?""", (db.session_marks()[1], limit))]
     for r in rows:
         r["text"] = re.sub(r"^Reply received: .*", "Reply received", r["text"])      # the words live in panel 4 and 5
     return rows
@@ -104,7 +111,7 @@ def action_log(limit: int = 14) -> list[dict]:
 # 7 ---------------------------------------------------------------- meetings
 def meetings() -> list[dict]:
     out = []
-    for t in agent.threads():
+    for t in _mine(agent.threads()):
         if t["meeting_status"] != "confirmed" or not t["meeting_time"]:
             continue
         invited = any("Calendar invite sent" in e["text"] or "confirmation sent" in e["text"] for e in agent.events(t["draft_id"]))
@@ -116,7 +123,7 @@ def meetings() -> list[dict]:
 
 # 8 ---------------------------------------------------------------- disagreement
 def disagreement() -> dict:
-    hist = feedback.history()
+    hist = _mine(feedback.history(), "id")
     vals = [h["disagreement"] for h in hist if h.get("disagreement") is not None]
     return {"n": len(vals), "average": (sum(vals) / len(vals)) if vals else None, "points": vals}
 
@@ -125,4 +132,4 @@ def review_queue() -> list[dict]:
     """First emails waiting for your Send click (practice drafts are not shown here)."""
     with db.connect() as c:
         return [dict(r) for r in c.execute("""SELECT d.*, c.name AS company FROM drafts d JOIN daily_records r ON r.id=d.record_id
-                    JOIN companies c ON c.id=r.company_id WHERE d.status='pending' AND d.practice=0 ORDER BY d.id""")]
+                    JOIN companies c ON c.id=r.company_id WHERE d.status='pending' AND d.practice=0 AND d.id>? ORDER BY d.id""", (db.session_marks()[1],))]

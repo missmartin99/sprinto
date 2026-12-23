@@ -91,13 +91,13 @@ def icp_panel():
     if len(rows) < config.MIN_ICP_FIT:
         st.warning(f"Only {len(rows)} ICP-fit so far, the target is {config.MIN_ICP_FIT}.")
         if st.button("Run another qualification pass", type="primary"):
-            prepare.start()
+            prepare.start(fresh=False)           # same run: keep what is already here
             st.rerun(scope="app")
     elif not live.review_queue() and any(r["poc_name"] for r in rows):
         with db.connect() as c:
-            undrafted = c.execute("""SELECT COUNT(*) FROM daily_records r WHERE r.decision='qualify' AND r.poc_name IS NOT NULL
+            undrafted = c.execute("""SELECT COUNT(*) FROM daily_records r WHERE r.decision='qualify' AND r.poc_name IS NOT NULL AND r.id>?
                 AND r.id IN (SELECT MAX(id) FROM daily_records GROUP BY company_id)
-                AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.record_id=r.id AND d.status!='rejected' AND d.practice=0)""").fetchone()[0]
+                AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.record_id=r.id AND d.status!='rejected' AND d.practice=0)""", (db.session_marks()[0],)).fetchone()[0]
         if undrafted and st.button(f"Draft emails for {undrafted} ICP-fit compan{'y' if undrafted == 1 else 'ies'}"):
             with st.spinner("Drafting…"):
                 emailer.draft_all()

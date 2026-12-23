@@ -283,3 +283,12 @@ def test_hubspot_gets_company_and_outcome_only_and_no_duplicates(monkeypatch, th
     reply(monkeypatch, thread, tool="decline")
     monkeypatch.setattr(config, "HUBSPOT_TOKEN", "t")
     assert hubspot.sync(Http()) == ["Acme: not interested"] and calls[-1][0] == "PATCH"
+
+
+def test_live_page_shows_only_the_current_run(thread):
+    from lead_agent import live
+    assert live.counters()["emails"] == 1 and len(live.conversations()) == 1
+    db.new_session()                                   # a new workflow run starts: earlier activity is hidden, not deleted
+    assert live.counters()["emails"] == 0 and live.conversations() == [] and live.icp_fit() == []
+    assert live.action_log() == [] and live.review_queue() == []
+    assert agent.get_thread(thread)["status"] == "open"          # still in the database

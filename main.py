@@ -11,7 +11,7 @@
 import logging
 import sys
 
-from lead_agent import config, pipeline
+from lead_agent import config, db, pipeline
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -26,6 +26,8 @@ def show(records):
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
     if cmd == "run":
+        db.init()
+        db.new_session()           # a manual run starts a fresh demo run: the Live page shows only its results
         show(pipeline.run_daily())
     elif cmd == "draft":
         from lead_agent import emailer

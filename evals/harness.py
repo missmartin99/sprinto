@@ -140,7 +140,9 @@ def run_all(offline: bool = False, only: str | None = None, progress: Callable[[
     if only:                                   # a partial run must not replace the full report
         return report
     RESULTS.mkdir(exist_ok=True)
-    (RESULTS / "latest.json").write_text(json.dumps(report, indent=2))
+    prior = latest()
+    keep_full = offline and prior and not prior.get("offline")      # a quick offline run must not replace a full report
+    (RESULTS / ("latest_offline.json" if keep_full else "latest.json")).write_text(json.dumps(report, indent=2))
     with (RESULTS / "history.jsonl").open("a") as f:
         f.write(json.dumps({k: report[k] for k in ("at", "total", "passed", "failed", "skipped", "ship", "by_severity")}) + "\n")
     return report

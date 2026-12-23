@@ -245,3 +245,18 @@ def get_meta(key: str, default: str = "") -> str:
 def set_meta(key: str, value: str) -> None:
     with connect() as c:
         c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+
+
+def new_session() -> None:
+    """Start a fresh demo run: everything created from now on is shown on the Live page; earlier activity is kept but hidden."""
+    with connect() as c:
+        rec = c.execute("SELECT COALESCE(MAX(id),0) FROM daily_records").fetchone()[0]
+        dr = c.execute("SELECT COALESCE(MAX(id),0) FROM drafts").fetchone()[0]
+    set_meta("session_rec", str(rec))
+    set_meta("session_draft", str(dr))
+    set_meta("session_at", now().isoformat(timespec="seconds"))
+
+
+def session_marks() -> tuple[int, int]:
+    """(last record id, last draft id) from before the current run. (0, 0) shows everything."""
+    return int(get_meta("session_rec", "0") or 0), int(get_meta("session_draft", "0") or 0)
