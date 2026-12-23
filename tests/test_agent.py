@@ -292,3 +292,14 @@ def test_live_page_shows_only_the_current_run(thread):
     assert live.counters()["emails"] == 0 and live.conversations() == [] and live.icp_fit() == []
     assert live.action_log() == [] and live.review_queue() == []
     assert agent.get_thread(thread)["status"] == "open"          # still in the database
+
+
+def test_company_progress_steps_follow_the_conversation(monkeypatch, thread):
+    from lead_agent import live
+    [tab] = live.company_tabs()
+    states = lambda: {s["label"]: s["state"] for s in live.progress(tab["draft_id"])}
+    assert states()["Sent by you"] == "done" and states()["Reply received"] == "now"
+    reply(monkeypatch, thread, tool="accept_interest", label="Interested")
+    assert states()["Reply received"] == "done" and states()["Agent read it"] == "done" and states()["Meeting booked"] == "todo"
+    approve(thread)
+    assert states()["Agent answered"] == "done"

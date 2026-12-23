@@ -157,6 +157,15 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover {transform:translate(-2px,
 .logrow .tm {font-family:var(--mono) !important; font-size:.7rem; color:var(--ink2); width:62px; flex:none; padding-top:2px;}
 .logrow.quiet b {color:var(--red);}
 
+.steps {display:flex; gap:0; margin:6px 0 14px; border:1px solid var(--ink); background:var(--card);}
+.step {flex:1; padding:10px 12px; border-right:1px solid var(--ink); min-width:0;}
+.step:last-child {border-right:0;}
+.step .n {font-family:var(--mono) !important; font-size:.6rem; letter-spacing:.08em; text-transform:uppercase; color:var(--ink2);}
+.step .t {font-family:var(--serif) !important; font-size:1.05rem; font-weight:600; margin:2px 0;}
+.step .d {font-size:.78rem; color:var(--ink2);}
+.step.done {background:#e6efe4;} .step.done .n {color:var(--green);}
+.step.now {background:#fff4c2; outline:2px solid var(--ink); outline-offset:-2px;} .step.now .n {color:var(--ink);}
+.step.todo {opacity:.5;}
 /* ---------- widgets ---------- */
 .stButton button, .stDownloadButton button {border-radius:0; border:1px solid var(--ink); background:var(--card); color:var(--ink); font-family:var(--mono) !important; font-weight:600; font-size:.72rem; letter-spacing:.02em; text-transform:none; transition:background .1s, color .1s, transform .1s, box-shadow .1s;}
 .stButton button:hover, .stDownloadButton button:hover {background:var(--ink); color:var(--paper); border-color:var(--ink);}

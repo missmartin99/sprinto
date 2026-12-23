@@ -133,3 +133,60 @@ def review_queue() -> list[dict]:
     with db.connect() as c:
         return [dict(r) for r in c.execute("""SELECT d.*, c.name AS company FROM drafts d JOIN daily_records r ON r.id=d.record_id
                     JOIN companies c ON c.id=r.company_id WHERE d.status='pending' AND d.practice=0 AND d.id>? ORDER BY d.id""", (db.session_marks()[1],))]
+
+
+# ---------------------------------------------------------------- one tab per company
+def company_tabs() -> list[dict]:
+    """Every company of the current run that has an email (drafted, waiting, or sent), oldest first."""
+    with db.connect() as c:
+        return [dict(r) for r in c.execute("""SELECT d.id AS draft_id, co.name AS company, d.to_name AS contact, d.to_role AS role,
+                d.status, d.send_status, d.sent_at FROM drafts d JOIN daily_records r ON r.id=d.record_id
+                JOIN companies co ON co.id=r.company_id WHERE d.practice=0 AND d.status!='rejected' AND d.id>? ORDER BY d.id""",
+                                             (db.session_marks()[1],))]
+
+
+def progress(draft_id: int) -> list[dict]:
+    """The story of one company as steps: [{label, state: done|now|todo, note}]."""
+    with db.connect() as c:
+        d = dict(c.execute("SELECT status, send_status FROM drafts WHERE id=?", (draft_id,)).fetchone())
+    sent = d["send_status"] in ("sent", "simulated")
+    t = agent.get_thread(draft_id) if sent else None
+    reads = agent.readings(draft_id)
+    steps = [{"label": "Qualified", "state": "done", "note": "fits the ICP"},
+             {"label": "Email written", "state": "done", "note": "waiting for your review" if d["status"] == "pending" else "reviewed"}]
+    steps.append({"label": "Sent by you", "state": "done" if sent else "now", "note": "delivered" if sent else "click Approve and send"})
+    if not sent:
+        return steps + [{"label": x, "state": "todo", "note": ""} for x in ("Reply received", "Agent read it", "Agent answered", "Meeting booked")]
+    ev = " | ".join(e["text"] for e in agent.events(draft_id))
+    got = bool(reads) or "Reply received" in ev            # older threads predate the readings table
+    when = ist(reads[-1]["received_at"] or reads[-1]["at"]) if reads else ""
+    steps.append({"label": "Reply received", "state": "done" if got else "now", "note": when if got else "waiting for the reply"})
+    if not got:
+        return steps + [{"label": x, "state": "todo", "note": ""} for x in ("Agent read it", "Agent answered", "Meeting booked")]
+    rd = reads[-1] if reads else {"label": t["reply_status"].replace("_", " "), "answered_at": None, "reply_seconds": None}
+    steps.append({"label": "Agent read it", "state": "done", "note": rd["label"]})
+    queued = [m for m in agent.messages(draft_id, "pending") if m["kind"] not in ("followup", "nudge")]
+    answered = rd["answered_at"] is not None
+    events = ev
+    if t["status"] == "handed_off":
+        steps.append({"label": "Agent answered", "state": "done", "note": "handed to you (needs a person)"})
+    elif answered or (not reads and ("sent (test inbox only)" in events or "Sent automatically" in events)):
+        steps.append({"label": "Agent answered", "state": "done", "note": f'in {rd["reply_seconds"]:.0f} s' if rd["reply_seconds"] is not None else "sent"})
+    elif "Deliberately did not reply" in events:
+        steps.append({"label": "Agent answered", "state": "done", "note": "chose to stay silent"})
+    elif queued:
+        steps.append({"label": "Agent answered", "state": "now", "note": "written, sending"})
+    else:
+        steps.append({"label": "Agent answered", "state": "now", "note": "working on it"})
+    booked = t["meeting_status"] == "confirmed" and t["meeting_time"]
+    steps.append({"label": "Meeting booked", "state": "done" if booked else "todo",
+                  "note": f'{agent.local(datetime.fromisoformat(t["meeting_time"])):%a %d %b, %H:%M} IST' if booked else ""})
+    return steps
+
+
+def company_log(draft_id: int, limit: int = 8) -> list[dict]:
+    with db.connect() as c:
+        rows = [dict(r) for r in c.execute("SELECT at, text FROM events WHERE draft_id=? ORDER BY id DESC LIMIT ?", (draft_id, limit))]
+    for r in rows:
+        r["text"] = re.sub(r"^Reply received: .*", "Reply received", r["text"])
+    return rows

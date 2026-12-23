@@ -147,102 +147,59 @@ def review_panel():
     st.caption("Nothing is sent until a person clicks Send.")
 
 
-@st.fragment(run_every=4)
-def watch_for_new_drafts():
-    """The review panel is not refreshed (it would eat your edits), so reload the page when the queue changes."""
-    now = tuple(x["id"] for x in live.review_queue())
-    if st.session_state.setdefault("seen_queue", now) != now:
-        st.session_state["seen_queue"] = now
-        st.rerun(scope="app")
-
-
-c1, c2 = st.columns([3, 2])
-with c1:
-    icp_panel()
-with c2:
-    review_panel()
-watch_for_new_drafts()
-st.write("")
-
-
-# ---------------------------------------------------------------- row 2: counters
+# ---------------------------------------------------------------- counters (always visible)
 @st.fragment(run_every=2)
 def counters_panel():
     k = live.counters()
     avg = "n/a" if k["avg_seconds"] is None else f'{k["avg_seconds"]:.1f} s'
     tiles = [(k["emails"], "Emails sent"), (k["replies"], "Replies received"), (k["meetings"], "Meetings booked"), (avg, "Average agent reply time")]
-    cols = st.columns(4)
-    for col, (v, lab) in zip(cols, tiles):
+    for col, (v, lab) in zip(st.columns(4), tiles):
         col.markdown(f'<div class="kpi"><div class="v">{v}</div><div class="l">{lab}</div></div>', unsafe_allow_html=True)
 
 
-st.markdown(f'<div class="card-title" style="margin-top:6px"><span class="pn">3</span>Counters</div>', unsafe_allow_html=True)
 counters_panel()
 st.write("")
 
 
-# ---------------------------------------------------------------- row 3: conversations | chain | reading
-@st.fragment(run_every=3)
-def conversation_panels():
-    convs = live.conversations()
-    left, mid, right = st.columns([1.1, 1.6, 1.3])
-    if not convs:
-        left.markdown(f'<div class="panel">{title(4, "Conversations")}<div class="muted">Send a first email and it appears here.</div></div>',
-                      unsafe_allow_html=True)
-        return
-    ids = [c["draft_id"] for c in convs]
-    last_read = live.latest_reading()
-    if "sel" not in st.session_state or st.session_state["sel"] not in ids:
-        st.session_state["sel"] = (last_read or {}).get("draft_id", ids[0])
+# ---------------------------------------------------------------- one tab per company
+@st.fragment(run_every=2)
+def company_view(draft_id: int, company: str, contact: str | None, role: str | None):
+    steps = live.progress(draft_id)
+    html_steps = "".join(f'<div class="step {x["state"]}"><div class="n">Step {i}</div><div class="t">{e(x["label"])}</div>'
+                         f'<div class="d">{e(x["note"]) if x["note"] else "&nbsp;"}</div></div>' for i, x in enumerate(steps, 1))
+    st.markdown(f'<div class="muted" style="margin-bottom:2px">{e(contact or "")}{" · " + e(role) if role else ""} · demo recipient {e(live.target_address())}</div>'
+                f'<div class="steps">{html_steps}</div>', unsafe_allow_html=True)
+    left, right = st.columns([3, 2])
     with left:
-        st.markdown(f'<div class="panel" style="padding-bottom:6px">{title(4, "Conversations")}</div>', unsafe_allow_html=True)
-        for c in convs:
-            sel = c["draft_id"] == st.session_state["sel"]
-            st.markdown(f'<div class="conv{" sel" if sel else ""}"><b>{e(c["company"])}</b>'
-                        f'<div class="muted">{e(c["contact"] or "")} · {c["emails"]} email{"s" if c["emails"] != 1 else ""}'
-                        f'{" · " + str(c["pending"]) + " to approve" if c["pending"] else ""}</div>'
-                        f'<span class="lab {slug(c["label"])}" style="margin-top:6px">{e(c["label"])}</span></div>', unsafe_allow_html=True)
-            if not sel and st.button("Open", key=f"open{c['draft_id']}", width="stretch"):
-                st.session_state["sel"] = c["draft_id"]
-                st.rerun(scope="fragment")
-        st.caption("New replies appear on their own.")
-    sel = st.session_state["sel"]
-    name = next(c["company"] for c in convs if c["draft_id"] == sel)
-    with mid:
         msgs = "".join(f'<div class="msg{" in" if m["who"].startswith("Prospect") else ""}"><div class="who"><span>{e(m["who"])} · {e(m["kind"])}</span>'
-                       f'<span>{live.ist(m["at"])}</span></div>{e(m["text"][:420])}</div>' for m in live.chain(sel)[-4:])
-        st.markdown(f'<div class="panel">{title(4, f"Full email chain: {name}")}{msgs}</div>', unsafe_allow_html=True)
+                       f'<span>{live.ist(m["at"])}</span></div>{e(m["text"][:520])}</div>' for m in live.chain(draft_id)[-5:])
+        st.markdown(f'<div class="panel">{title(4, "Emails and replies")}{msgs or "<div class=muted>Nothing sent yet. Send the email from the Setup tab.</div>"}</div>',
+                    unsafe_allow_html=True)
     with right:
-        rd = live.latest_reading(sel)
-        if not rd:
-            st.markdown(f'<div class="panel">{title(5, "Agent’s reading of the last reply")}<div class="muted">No reply yet.</div></div>',
-                        unsafe_allow_html=True)
-        else:
+        rd = live.latest_reading(draft_id)
+        if rd:
             st.markdown(
-                f'<div class="panel">{title(5, "Agent’s reading of the last reply")}'
-                f'<div class="k">Label</div><span class="lab {slug(rd["label"])}">{e(rd["label"])}</span>'
-                f'<div class="k" style="margin-top:10px">Reason</div><div>{e(rd["reason"] or "")}</div>'
-                f'<div class="k" style="margin-top:10px">Exact words that decided it</div><div class="quote">“{e(rd["quote"] or rd["reply_text"][:160])}”</div>'
-                f'<div class="k" style="margin-top:10px">Action chosen</div><div>{e((rd["tool"] or "").replace("_", " "))}</div></div>',
-                unsafe_allow_html=True)
+                f'<div class="panel">{title(5, "How the agent read the reply")}'
+                f'<span class="lab {slug(rd["label"])}">{e(rd["label"])}</span>'
+                f'<div class="k" style="margin-top:10px">Why</div><div>{e(rd["reason"] or "")}</div>'
+                f'<div class="k" style="margin-top:10px">Exact words</div><div class="quote">“{e(rd["quote"] or rd["reply_text"][:160])}”</div>'
+                f'<div class="k" style="margin-top:10px">Action</div><div>{e((rd["tool"] or "").replace("_", " "))}</div></div>', unsafe_allow_html=True)
+        else:
+            st.markdown(f'<div class="panel">{title(5, "How the agent read the reply")}<div class="muted">No reply yet.</div></div>', unsafe_allow_html=True)
+        log = "".join(f'<div class="logrow{" quiet" if x["text"].startswith("Deliberately") else ""}"><span class="tm">{live.ist(x["at"])}</span>'
+                      f'<span>{e(x["text"][:130])}</span></div>' for x in live.company_log(draft_id, 6)) or '<div class="muted">Nothing yet.</div>'
+        st.markdown(f'<div class="panel" style="margin-top:10px">{title(6, "What the agent did")}{log}</div>', unsafe_allow_html=True)
 
 
-conversation_panels()
-st.write("")
-
-
-# ---------------------------------------------------------------- row 4: log | meetings | disagreement
 @st.fragment(run_every=3)
-def bottom_panels():
+def all_activity():
     a, b, c = st.columns(3)
     log = "".join(f'<div class="logrow{" quiet" if x["text"].startswith("Deliberately") else ""}"><span class="tm">{live.ist(x["at"])}</span>'
-                  f'<span><b>{e(x["company"])}</b> · {e(x["text"][:150])}</span></div>' for x in live.action_log(8)) \
-        or '<div class="muted">Nothing yet.</div>'
+                  f'<span><b>{e(x["company"])}</b> · {e(x["text"][:130])}</span></div>' for x in live.action_log(10)) or '<div class="muted">Nothing yet.</div>'
     a.markdown(f'<div class="panel">{title(6, "Action log")}{log}</div>', unsafe_allow_html=True)
-    ms = live.meetings()
-    mrows = "".join(f'<tr><td><b>{e(m["company"])}</b><div class="muted">{e(m["contact"] or "")}</div></td><td>{e(m["when"])}</td>'
-                    f'<td><span class="lab {"l-interested" if m["invite"] == "Sent" else "l-other"}">{m["invite"]}</span></td></tr>' for m in ms)
-    b.markdown(f'<div class="panel">{title(7, "Meetings")}<table class="tbl"><tr><th>Who</th><th>When (IST)</th><th>Invite</th></tr>'
+    mrows = "".join(f'<tr><td><b>{e(m["company"])}</b></td><td>{e(m["when"])}</td><td><span class="lab l-interested">{m["invite"]}</span></td></tr>'
+                    for m in live.meetings())
+    b.markdown(f'<div class="panel">{title(7, "Meetings (IST)")}<table class="tbl"><tr><th>Who</th><th>When</th><th>Invite</th></tr>'
                f'{mrows or "<tr><td colspan=3 class=muted>None booked yet.</td></tr>"}</table></div>', unsafe_allow_html=True)
     dz = live.disagreement()
     with c:
@@ -257,6 +214,36 @@ def bottom_panels():
             st.altair_chart((line + rule).properties(height=130), width="stretch")
 
 
-bottom_panels()
-st.markdown('<div class="foot">First emails always wait for a click. Replies are answered automatically, only to the inbox shown at the top.</div>',
+tabs = live.company_tabs()
+SETUP, ALL = "Setup: companies and review", "All activity"
+options = [SETUP] + [t["company"] for t in tabs] + [ALL]
+if "view" not in st.session_state and st.query_params.get("view") in options:
+    st.session_state["view"] = st.query_params["view"]          # deep link: ?view=Sibill
+if st.session_state.get("view") not in options:
+    st.session_state["view"] = SETUP
+view = st.segmented_control("View", options, key="view", label_visibility="collapsed", default=SETUP)
+
+
+@st.fragment(run_every=3)
+def watch_for_changes():
+    """New company tabs or new drafts need a full redraw of the page; everything else updates inside its own panel."""
+    now = (tuple(t["draft_id"] for t in live.company_tabs()), tuple(x["id"] for x in live.review_queue()))
+    if st.session_state.setdefault("seen_state", now) != now:
+        st.session_state["seen_state"] = now
+        st.rerun(scope="app")
+
+
+if view == ALL:
+    all_activity()
+elif view in (None, SETUP):
+    c1, c2 = st.columns([3, 2])
+    with c1:
+        icp_panel()
+    with c2:
+        review_panel()
+else:
+    t = next(x for x in tabs if x["company"] == view)
+    company_view(t["draft_id"], t["company"], t["contact"], t["role"])
+watch_for_changes()
+st.markdown('<div class="foot">First emails always wait for your click. Replies are answered automatically, only to the inbox shown at the top.</div>',
             unsafe_allow_html=True)
