@@ -5,6 +5,7 @@
 """
 import html
 import json
+import re
 
 import altair as alt
 import pandas as pd
@@ -79,19 +80,21 @@ st.write("")
 def icp_panel():
     rows = live.icp_fit()
     body = ""
-    for r in rows[:8]:
+    for r in rows[:5]:
         links = " ".join(f'<a href="{e(u)}" target="_blank">source {i}</a>' for i, u in enumerate(r["sources"], 1))
-        contact = (f'{e(r["poc_name"])}<div class="muted">{e(r["poc_role"] or "")}</div>' if r["poc_name"] else '<span class="muted">no contact yet</span>')
-        where = e(live.target_address())
-        if r["poc_email"]:
-            mail = f'{e(r["poc_email"])}<span class="demo">Demo only</span><div class="muted" style="word-break:break-all">Not used. Email goes to {where}</div>'
+        why = re.split(r"(?<=[.!?])\s", r["why"].strip())[0]
+        why = why if len(why) <= 130 else why[:127].rsplit(" ", 1)[0] + "…"
+        if r["poc_name"]:
+            addr = f'<div class="muted" style="word-break:break-all">{e(r["poc_email"])}</div>' if r["poc_email"] else ""
+            contact = f'<b>{e(r["poc_name"])}</b><div class="muted">{e(r["poc_role"] or "")}</div>{addr}<span class="demo">Demo only</span>'
         else:
-            mail = f'<span class="muted">Not looked up (Hunter off)</span><span class="demo">Demo only</span><div class="muted" style="word-break:break-all">Email goes to {where}</div>'
+            contact = '<span class="muted">no contact yet</span>'
         body += (f'<tr><td><b>{e(r["name"])}</b><div class="muted">{e(r["funding_stage"] or "")} · score {r["score"]}</div></td>'
-                 f'<td>{e(r["why"][:230])}<div style="margin-top:4px">{links}</div></td><td>{contact}</td><td>{mail}</td></tr>')
+                 f'<td>{e(why)}<div style="margin-top:4px">{links}</div></td><td>{contact}</td></tr>')
     st.markdown(f'<div class="panel">{title(1, f"ICP-fit companies ({len(rows)}, minimum {config.MIN_ICP_FIT})")}'
-                f'<table class="tbl"><tr><th>Company</th><th>Why it fits, with sources</th><th>Contact</th><th>Contact email</th></tr>'
-                f'{body or "<tr><td colspan=4 class=muted>None yet. Run a qualification pass.</td></tr>"}</table></div>', unsafe_allow_html=True)
+                f'<table class="tbl"><tr><th>Company</th><th>Why it fits</th><th>Contact</th></tr>'
+                f'{body or "<tr><td colspan=3 class=muted>None yet. Press Prepare demo.</td></tr>"}</table>'
+                f'<div class="muted" style="margin-top:8px">Every email goes to {e(live.target_address())}, never to the contact.</div></div>', unsafe_allow_html=True)
     if len(rows) < config.MIN_ICP_FIT:
         st.warning(f"Only {len(rows)} ICP-fit so far, the target is {config.MIN_ICP_FIT}.")
         if st.button("Run another qualification pass", type="primary"):
@@ -207,7 +210,7 @@ def conversation_panels():
     name = next(c["company"] for c in convs if c["draft_id"] == sel)
     with mid:
         msgs = "".join(f'<div class="msg{" in" if m["who"].startswith("Prospect") else ""}"><div class="who"><span>{e(m["who"])} · {e(m["kind"])}</span>'
-                       f'<span>{live.ist(m["at"])}</span></div>{e(m["text"][:700])}</div>' for m in live.chain(sel))
+                       f'<span>{live.ist(m["at"])}</span></div>{e(m["text"][:420])}</div>' for m in live.chain(sel)[-4:])
         st.markdown(f'<div class="panel">{title(4, f"Full email chain: {name}")}{msgs}</div>', unsafe_allow_html=True)
     with right:
         rd = live.latest_reading(sel)
@@ -215,12 +218,9 @@ def conversation_panels():
             st.markdown(f'<div class="panel">{title(5, "Agent’s reading of the last reply")}<div class="muted">No reply yet.</div></div>',
                         unsafe_allow_html=True)
         else:
-            others = "".join(f'<span class="lab {slug(x)} dim" style="margin:0 4px 4px 0">{e(x)}</span>'
-                             for x in agent.LABELS if x != rd["label"] and x not in ("Other", "Out of office"))
             st.markdown(
                 f'<div class="panel">{title(5, "Agent’s reading of the last reply")}'
                 f'<div class="k">Label</div><span class="lab {slug(rd["label"])}">{e(rd["label"])}</span>'
-                f'<div class="k" style="margin-top:10px">Other labels</div>{others}'
                 f'<div class="k" style="margin-top:10px">Reason</div><div>{e(rd["reason"] or "")}</div>'
                 f'<div class="k" style="margin-top:10px">Exact words that decided it</div><div class="quote">“{e(rd["quote"] or rd["reply_text"][:160])}”</div>'
                 f'<div class="k" style="margin-top:10px">Action chosen</div><div>{e((rd["tool"] or "").replace("_", " "))}</div></div>',
@@ -236,7 +236,7 @@ st.write("")
 def bottom_panels():
     a, b, c = st.columns(3)
     log = "".join(f'<div class="logrow{" quiet" if x["text"].startswith("Deliberately") else ""}"><span class="tm">{live.ist(x["at"])}</span>'
-                  f'<span><b>{e(x["company"])}</b> · {e(x["text"][:150])}</span></div>' for x in live.action_log()) \
+                  f'<span><b>{e(x["company"])}</b> · {e(x["text"][:150])}</span></div>' for x in live.action_log(8)) \
         or '<div class="muted">Nothing yet.</div>'
     a.markdown(f'<div class="panel">{title(6, "Action log")}{log}</div>', unsafe_allow_html=True)
     ms = live.meetings()
