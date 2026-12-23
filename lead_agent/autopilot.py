@@ -6,6 +6,7 @@ forbidden phrase) is held for a person, a blocked person is never written to, an
 because sender.py only ever addresses the test inbox or the evaluator inbox.
 """
 import logging
+import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -47,7 +48,21 @@ def _loop() -> None:
 def ensure_running() -> None:
     """Start the background watcher once per process (safe to call on every page load)."""
     global _thread
+    if os.getenv("WORKER_PROCESS"):          # a separate worker process (start.sh) already does this: never run two
+        return
     with _lock:
         if _thread is None or not _thread.is_alive():
             _thread = threading.Thread(target=_loop, name="autopilot", daemon=True)
             _thread.start()
+
+
+def main() -> None:
+    """Stand-alone watcher: runs next to the web app so replies are answered even when nobody has the page open."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    db.init()
+    log.info("autopilot worker started (mode=%s)", config.EMAIL_MODE)
+    _loop()
+
+
+if __name__ == "__main__":
+    main()

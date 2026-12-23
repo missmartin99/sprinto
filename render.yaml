@@ -10,7 +10,7 @@ services:
     envVars:
       - {key: PYTHON_VERSION, value: "3.12.8"}
       - {key: DB_PATH, value: leads.db}
-      - {key: EMAIL_MODE, value: test}              # change to evaluate on Demo Day
+      - {key: EMAIL_MODE, value: evaluate}          # recipient is hard-coded in config.py: info@dayoneconsulting.in
       - {key: CALENDAR_MODE, value: local}          # google needs the Gmail token file with calendar scope: see DEPLOY.md
       - {key: HUNTER_ENABLED, value: "0"}
       - {key: MOCK_MODE, value: "0"}
@@ -18,10 +18,8 @@ services:
       - {key: SENDER_NAME, value: Kelly}
       - {key: TAVILY_ENABLED, value: "1"}
       - {key: APIFY_ENABLED, value: "0"}
-      - {key: AUTO_REPLY, value: "0"}
-      - {key: APP_PASSWORD, sync: false}
+      - {key: AUTO_REPLY, value: "1"}
       - {key: OPENAI_API_KEY, sync: false}
       - {key: TAVILY_API_KEY, sync: false}
       - {key: HUBSPOT_TOKEN, sync: false}
       - {key: TEST_INBOX_EMAIL, sync: false}
-      - {key: EVAL_INBOX_EMAIL, sync: false}

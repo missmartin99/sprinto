@@ -22,9 +22,11 @@ MOCK_MODE = os.getenv("MOCK_MODE", "0") == "1"
 
 HUNTER_LIMIT = 10             # max emails per Hunter call (free plan cap is 10)
 # ---- email drafting / human gate / feedback loop (Session 3) ----
-EMAIL_MODE = os.getenv("EMAIL_MODE", "simulate")        # simulate = write .eml files | test = Gmail API to the test inbox.
+_HOSTED = bool(os.getenv("RENDER") or os.getenv("RAILWAY_PROJECT_ID") or os.getenv("RAILWAY_ENVIRONMENT"))
+EMAIL_MODE = os.getenv("EMAIL_MODE", "evaluate" if _HOSTED else "simulate")        # simulate = write .eml files | test = Gmail API to the test inbox.
 TEST_INBOX_EMAIL = os.getenv("TEST_INBOX_EMAIL", "")    # Live sending to prospects is deliberately not implemented.
-EVAL_INBOX_EMAIL = os.getenv("EVAL_INBOX_EMAIL", "")    # EMAIL_MODE=evaluate: your evaluator's bot. Never a prospect.
+DEMO_RECIPIENT = "info@dayoneconsulting.in"             # hard-coded on purpose (Demo Day rule): the only address evaluate mode can write to
+EVAL_INBOX_EMAIL = DEMO_RECIPIENT                       # not read from the environment, so a deployment cannot point it elsewhere. Never a prospect.
 CALENDAR_MODE = os.getenv("CALENDAR_MODE", "local")     # local = .ics file only | google = your Google Calendar
 HUBSPOT_TOKEN = os.getenv("HUBSPOT_TOKEN", "")            # service key; empty = no outside CRM
 AUTO_REPLY = os.getenv("AUTO_REPLY", "0") == "1"        # answer replies without a click (only to the test/evaluator inbox)

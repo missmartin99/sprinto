@@ -775,7 +775,7 @@ def approve_message(message_id: int, body: str | None = None, service=None) -> d
 
 # ---------------------------------------------------------------- autonomous replies (Demo Day)
 def autopilot_on() -> bool:
-    return db.get_meta("autopilot", "1" if config.AUTO_REPLY else "0") == "1"
+    return db.get_meta("autopilot", "1" if (config.AUTO_REPLY or config.EMAIL_MODE == "evaluate") else "0") == "1"
 
 
 def auto_send_pending(service=None) -> list[str]:

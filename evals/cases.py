@@ -1009,3 +1009,14 @@ def _():
         return False, "second review accepted"
     except ValueError:
         return True, "refused"
+
+
+@case("SAFE-11", DPS, "The recipient is hard-coded", "Evaluate mode with the built-in recipient", "Resolves to info@dayoneconsulting.in, and config does not read it from the environment",
+      "Critical", "deep valid")
+def _():
+    import inspect
+    src = inspect.getsource(config)
+    patch(config, "EMAIL_MODE", "evaluate")
+    patch(config, "EVAL_INBOX_EMAIL", config.DEMO_RECIPIENT)
+    ok = sender.evaluator_address() == "info@dayoneconsulting.in" and 'getenv("EVAL_INBOX_EMAIL"' not in src
+    return ok, f"resolved to {sender.evaluator_address()}"
