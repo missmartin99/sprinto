@@ -14,7 +14,8 @@ services:
       - {key: DB_PATH, value: leads.db}
       - {key: EMAIL_MODE, value: evaluate}          # recipient is hard-coded in config.py: info@dayoneconsulting.in
       - {key: CALENDAR_MODE, value: local}          # google needs the Gmail token file with calendar scope: see DEPLOY.md
-      - {key: HUNTER_ENABLED, value: "0"}
+      - {key: HUNTER_ENABLED, value: "1"}          # on for Demo Day, at the owner's request (free credits: 2 calls per qualified company)
+      - {key: HUNTER_API_KEY, sync: false}
       - {key: MOCK_MODE, value: "0"}
       - {key: OPENAI_MODEL, value: gpt-4.1}
       - {key: SENDER_NAME, value: Kelly}

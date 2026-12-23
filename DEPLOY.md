@@ -9,7 +9,7 @@ Notes (free plan)
 - It sleeps after 15 minutes without visits (the first load after that takes about a minute) and the database is wiped on every restart or redeploy, so run a qualification pass after waking it. The autonomous replier only works while the service is awake: open the Live page a few minutes before presenting and keep it open.
 - If Render still asks for a card on the Blueprint flow, create a plain Web Service instead (New > Web Service > this repo): build `pip install -r requirements.txt`, start `./start.sh`, instance type Free, and add the same environment variables by hand.
 - Calendar: `CALENDAR_MODE=google` needs a token that includes the Calendar scope; leave `local` unless you copy that token.
-- Keep `HUNTER_ENABLED=0`. Switch `EMAIL_MODE` to `evaluate` only on Demo Day.
+- `HUNTER_ENABLED=1` plus `HUNTER_API_KEY` gives contacts their email addresses (2 Hunter calls per qualified company). Addresses are only displayed, never written to.
 
 # Deploying on Railway (faster, does not sleep while credit lasts)
 
