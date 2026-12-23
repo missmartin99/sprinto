@@ -317,3 +317,14 @@ def test_gmail_token_problems_are_explained(tmp_path, monkeypatch):
     assert "wrong file" in sender.token_problem()
     f.write_text('{"token": "x", "refresh_token": "y"}')
     assert sender.token_problem() is None
+
+
+def test_reply_outside_our_thread_is_matched_by_subject_or_company():
+    from lead_agent import inbox
+    def msg(subject, body):
+        return {"payload": {"headers": [{"name": "Subject", "value": subject}], "mimeType": "text/plain",
+                            "body": {"data": __import__("base64").urlsafe_b64encode(body.encode()).decode()}}}
+    drafts = [{"id": 1, "subject": "Acme and SOC 2", "company": "Acme"}, {"id": 2, "subject": "Beta question", "company": "Beta"}]
+    assert inbox._match(msg("Re: Beta question", "sounds good"), drafts) == 2
+    assert inbox._match(msg("hello", "Thanks, we at Acme are interested"), drafts) == 1
+    assert inbox._match(msg("hello", "interested"), drafts) is None

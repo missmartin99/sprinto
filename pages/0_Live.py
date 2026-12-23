@@ -6,6 +6,7 @@
 import html
 import json
 import re
+from datetime import datetime, timezone
 
 import altair as alt
 import pandas as pd
@@ -61,6 +62,16 @@ def status_strip():
         st.markdown(f'<span class="livepill bad"><i></i>Preparation failed: {e(p["error"][:100])}</span>', unsafe_allow_html=True)
     err = db.get_meta("autopilot_error")
     last = db.get_meta("autopilot_last")
+    if agent.autopilot_on() and last:
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds()
+        if age > 20:
+            st.warning(f"The reply watcher has not checked the inbox for {age:.0f} seconds. It may have stopped: check the Render logs.")
+    try:
+        diag = json.loads(db.get_meta("inbox_diag", "{}") or "{}")
+    except ValueError:
+        diag = {}
+    if diag.get("from_evaluator_unmatched"):
+        st.info(f"{diag['from_evaluator_unmatched']} message(s) from {diag['partner']} could not be matched to any company email.")
     if err:
         pill = f'<span class="livepill bad"><i></i>Watcher error: {e(err[:80])}</span>'
     elif agent.autopilot_on():
