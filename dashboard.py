@@ -10,7 +10,7 @@ from collections import Counter
 
 import streamlit as st
 
-from lead_agent import config, db, emailer, pipeline
+from lead_agent import config, db, emailer, prepare
 
 st.set_page_config(page_title="Lead Discovery", page_icon="◎", layout="wide")
 db.init()
@@ -98,9 +98,8 @@ if not all_rows:
     st.markdown('<div class="empty"><div class="big">§</div><div class="t">No runs yet</div>'
                 'Run the workflow to find this week\'s funded companies and score them.</div>', unsafe_allow_html=True)
     if st.button("▶ Run workflow now", type="primary"):
-        with st.spinner("Running the pipeline (about 3 minutes)…"):
-            pipeline.run_daily()
-        st.rerun()
+        prepare.start()
+        st.switch_page("pages/0_Live.py")
     st.stop()
 
 with db.connect() as _c:
@@ -120,9 +119,8 @@ tl.markdown(f'<div class="topline"><span>Daily briefing</span><span>{datetime.no
             unsafe_allow_html=True)
 day = tm.selectbox("Run date", dates, label_visibility="collapsed", format_func=lambda x: f"Run: {x}")
 if tr.button("Run workflow", type="primary", width="stretch"):
-    with st.spinner("Running the pipeline (about 3 minutes)…"):
-        pipeline.run_daily()
-    st.rerun()
+    prepare.start()                       # runs in the background; the Live page shows it filling in
+    st.switch_page("pages/0_Live.py")
 
 day_rows = [r for r in all_rows if r["run_date"] == day]
 day_rows.sort(key=lambda r: (r["score"] is None, -(r["score"] or 0)))
@@ -159,7 +157,7 @@ if pending_drafts:
     a[0].page_link("pages/1_Review_drafts.py", label="Open review queue →")
 if to_draft and a[1].button(f"Draft all {len(to_draft)}", key="draft_all"):
     with st.spinner("Drafting…"):
-        made = emailer.draft_all()
+        made = emailer.draft_all(all_runs=True)
     st.toast(f"{len(made)} draft(s) ready for review.")
     st.rerun()
 st.write("")

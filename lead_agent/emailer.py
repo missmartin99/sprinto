@@ -245,9 +245,9 @@ def practice_round() -> list[int]:
     return made
 
 
-def draft_all() -> list[int]:
+def draft_all(all_runs: bool = False) -> list[int]:
     """Drafts for every qualified lead of the current run that has a contact and no active draft."""
-    rec, _ = db.session_marks()
+    rec = 0 if all_runs else db.session_marks()[0]
     with db.connect() as c:
         ids = [x[0] for x in c.execute("SELECT id FROM daily_records WHERE decision='qualify' AND id>? ORDER BY run_date DESC, score DESC", (rec,))]
     def one(rid):
