@@ -16,7 +16,7 @@ from . import agent, config, db, inbox
 log = logging.getLogger(__name__)
 _lock = threading.Lock()
 _thread: threading.Thread | None = None
-INTERVAL = 4          # seconds between checks
+INTERVAL = 2          # seconds between checks
 
 
 def step(service=None) -> list[str]:
